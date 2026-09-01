@@ -1,0 +1,218 @@
+import { runtimeConfig } from "../config";
+import type {
+  Candle,
+  ConnectionState,
+  HealthState,
+  LiveDashboardState,
+  LiveEnvelope,
+  MarketSnapshot,
+  PipelineSnapshot,
+  Ticker,
+  Trade,
+} from "../types/market";
+
+export function boundedAppend<T>(items: readonly T[], item: T, limit: number): T[] {
+  if (limit <= 0) return [];
+  const start = Math.max(0, items.length - limit + 1);
+  return [...items.slice(start), item];
+}
+
+export function boundedPrepend<T>(items: readonly T[], item: T, limit: number): T[] {
+  if (limit <= 0) return [];
+  return [item, ...items.slice(0, limit - 1)];
+}
+
+function upsertCandle(candles: readonly Candle[], incoming: Candle): Candle[] {
+  const index = candles.findIndex((candle) => candle.openTime === incoming.openTime);
+  if (index === -1) {
+    return [...candles, incoming]
+      .sort((left, right) => new Date(left.openTime).getTime() - new Date(right.openTime).getTime())
+      .slice(-runtimeConfig.candleLimit);
+  }
+  if (candles[index].sequence >= incoming.sequence) return [...candles];
+  const next = [...candles];
+  next[index] = incoming;
+  return next;
+}
+
+export function stateFromSnapshot(snapshot: MarketSnapshot): LiveDashboardState {
+  return {
+    ...snapshot,
+    connection: "LIVE",
+    dataMode: snapshot.provider.toUpperCase() === "DEMO" ? "DEMO" : "LIVE",
+    versions: {
+      TICKER: snapshot.ticker.sequence,
+      CANDLE: snapshot.candles.reduce((max, candle) => Math.max(max, candle.sequence), 0),
+      TRADE: snapshot.trades.reduce((max, trade) => Math.max(max, trade.sequence), 0),
+      WATCHLIST: snapshot.sequence,
+      KPI: snapshot.kpis.sequence,
+      PIPELINE: snapshot.pipeline.sequence,
+    },
+    watchlistVersions: {},
+  };
+}
+
+function socketHealth(connection: ConnectionState): HealthState {
+  if (connection === "LIVE") return "HEALTHY";
+  if (connection === "OFFLINE" || connection === "DEMO") return "DOWN";
+  return "DEGRADED";
+}
+
+function pipelineForConnection(
+  pipeline: PipelineSnapshot,
+  connection: ConnectionState,
+): PipelineSnapshot {
+  const state = socketHealth(connection);
+  let changed = false;
+  const stages = pipeline.stages.map((stage) => {
+    if (stage.id !== "socket" || stage.state === state) return stage;
+    changed = true;
+    return { ...stage, state };
+  });
+  return changed ? { ...pipeline, stages } : pipeline;
+}
+
+export function withConnectionState(
+  state: LiveDashboardState,
+  connection: ConnectionState,
+): LiveDashboardState {
+  const pipeline = pipelineForConnection(state.pipeline, connection);
+  if (state.connection === connection && pipeline === state.pipeline) return state;
+  return { ...state, connection, pipeline };
+}
+
+export function preserveEphemeralBuffers(
+  previous: LiveDashboardState,
+  next: LiveDashboardState,
+): LiveDashboardState {
+  if (previous.ticker.symbol !== next.ticker.symbol) return next;
+
+  const seenTrades = new Set<string>();
+  const trades = [...next.trades, ...previous.trades]
+    .sort((left, right) => {
+      const byTime = new Date(right.eventTime).getTime() - new Date(left.eventTime).getTime();
+      return byTime || right.sequence - left.sequence;
+    })
+    .filter((trade) => {
+      const key = `${trade.tradeId}:${trade.eventTime}`;
+      if (seenTrades.has(key)) return false;
+      seenTrades.add(key);
+      return true;
+    })
+    .slice(0, runtimeConfig.tradeLimit);
+
+  const historyByTime = new Map(
+    [...previous.pipeline.history, ...next.pipeline.history].map((point) => [point.time, point]),
+  );
+  const history = [...historyByTime.values()]
+    .sort((left, right) => new Date(left.time).getTime() - new Date(right.time).getTime())
+    .slice(-runtimeConfig.pipelineHistoryLimit);
+
+  return { ...next, trades, pipeline: { ...next.pipeline, history } };
+}
+
+export function applyLiveEnvelope(
+  state: LiveDashboardState,
+  envelope: LiveEnvelope,
+): LiveDashboardState {
+  if (envelope.eventType === "WATCHLIST") {
+    const ticker = envelope.payload as Ticker;
+    const symbol = envelope.symbol ?? ticker.symbol;
+    if (!symbol || envelope.sequence <= (state.watchlistVersions[symbol] ?? 0)) return state;
+    return {
+      ...state,
+      watchlist: state.watchlist.map((item) =>
+        item.symbol === symbol
+          ? {
+              ...item,
+              lastPrice: ticker.lastPrice,
+              priceChangePercent24h: ticker.priceChangePercent24h,
+            }
+          : item,
+      ),
+      versions: {
+        ...state.versions,
+        WATCHLIST: Math.max(state.versions.WATCHLIST, envelope.sequence),
+      },
+      watchlistVersions: {
+        ...state.watchlistVersions,
+        [symbol]: envelope.sequence,
+      },
+    };
+  }
+  if (envelope.symbol && envelope.symbol !== state.ticker.symbol) return state;
+  if (envelope.sequence <= state.versions[envelope.eventType]) return state;
+
+  const advancesMarketTime = ["TICKER", "CANDLE", "TRADE", "WATCHLIST"].includes(
+    envelope.eventType,
+  );
+  const base = {
+    ...state,
+    sequence: Math.max(state.sequence, envelope.sequence),
+    serverTime: advancesMarketTime ? envelope.emittedAt : state.serverTime,
+    versions: {
+      ...state.versions,
+      [envelope.eventType]: envelope.sequence,
+    },
+  };
+
+  switch (envelope.eventType) {
+    case "TICKER": {
+        const ticker = envelope.payload as Ticker;
+        return {
+          ...base,
+          ticker,
+          watchlist: state.watchlist.map((item) =>
+            item.symbol === ticker.symbol
+              ? {
+                  ...item,
+                  lastPrice: ticker.lastPrice,
+                  priceChangePercent24h: ticker.priceChangePercent24h,
+                }
+              : item,
+          ),
+        };
+      }
+    case "CANDLE":
+      return { ...base, candles: upsertCandle(state.candles, envelope.payload as Candle) };
+    case "TRADE":
+      return {
+        ...base,
+        trades: boundedPrepend(state.trades, envelope.payload as Trade, runtimeConfig.tradeLimit),
+      };
+    case "KPI":
+      return { ...base, kpis: envelope.payload as LiveDashboardState["kpis"] };
+    case "PIPELINE": {
+      const incoming = envelope.payload as PipelineSnapshot;
+      const history = incoming.history.length > 0
+        ? incoming.history
+        : boundedAppend(
+            state.pipeline.history,
+            {
+              time: envelope.emittedAt,
+              throughput: incoming.throughput,
+              latencyP95Ms: incoming.latencyP95Ms,
+            },
+            runtimeConfig.pipelineHistoryLimit,
+          );
+      return {
+        ...base,
+        pipeline: pipelineForConnection({ ...incoming, history }, state.connection),
+      };
+    }
+    default:
+      return state;
+  }
+}
+
+export function mergeQueuedEvents(
+  snapshot: MarketSnapshot,
+  queued: readonly LiveEnvelope[],
+): LiveDashboardState {
+  const ordered = [...queued].sort((left, right) =>
+    left.emittedAt === right.emittedAt
+      ? left.sequence - right.sequence
+      : left.emittedAt.localeCompare(right.emittedAt),
+  );
+  return ordered.reduce(applyLiveEnvelope, stateFromSnapshot(snapshot));
+}

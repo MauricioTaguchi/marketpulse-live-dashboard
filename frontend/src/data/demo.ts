@@ -1,0 +1,363 @@
+import { boundedAppend } from "../lib/liveState";
+import type {
+  Candle,
+  ChartInterval,
+  LiveEnvelope,
+  MarketSnapshot,
+  MarketSymbol,
+  PipelineSnapshot,
+  Trade,
+  WatchlistItem,
+} from "../types/market";
+
+const SYMBOL_META: Record<MarketSymbol, { price: number; volume: number; change: number }> = {
+  BTCUSDT: { price: 112_842.71, volume: 38_400_000_000, change: 2.84 },
+  ETHUSDT: { price: 2_748.92, volume: 18_920_000_000, change: 3.12 },
+  SOLUSDT: { price: 168.34, volume: 4_870_000_000, change: 1.95 },
+};
+
+const INTERVAL_MS: Record<ChartInterval, number> = {
+  "1m": 60_000,
+  "5m": 300_000,
+  "15m": 900_000,
+  "1h": 3_600_000,
+};
+
+function hashSeed(value: string): number {
+  let hash = 2_166_136_261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619);
+  }
+  return hash >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  return () => {
+    let value = (seed += 0x6d2b79f5);
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function createCandles(symbol: MarketSymbol, interval: ChartInterval, now: number): Candle[] {
+  const count = 96;
+  const intervalMs = INTERVAL_MS[interval];
+  const end = Math.floor(now / intervalMs) * intervalMs;
+  const random = mulberry32(hashSeed(`${symbol}-${interval}`));
+  const base = SYMBOL_META[symbol].price;
+  let previous = base * 0.994;
+
+  return Array.from({ length: count }, (_, index) => {
+    const wave = Math.sin(index / 5.2) * base * 0.0011;
+    const drift = base * 0.00008;
+    const noise = (random() - 0.48) * base * 0.00085;
+    const open = previous;
+    const close = Math.max(base * 0.9, open + wave * 0.16 + drift + noise);
+    const wick = base * (0.00024 + random() * 0.00034);
+    const openTime = end - (count - 1 - index) * intervalMs;
+    previous = close;
+    return {
+      sequence: index + 1,
+      symbol,
+      interval,
+      openTime: new Date(openTime).toISOString(),
+      closeTime: new Date(openTime + intervalMs - 1).toISOString(),
+      open,
+      high: Math.max(open, close) + wick,
+      low: Math.min(open, close) - wick * (0.75 + random() * 0.4),
+      close,
+      volume: 38 + random() * 210 + (index % 17 === 0 ? 280 : 0),
+      closed: index < count - 1,
+    };
+  });
+}
+
+function createTrades(symbol: MarketSymbol, price: number, now: number): Trade[] {
+  const random = mulberry32(hashSeed(`${symbol}-trades`));
+  return Array.from({ length: 18 }, (_, index) => {
+    const side = index % 2 === 0 ? "BUY" : "SELL";
+    return {
+      sequence: 1_000 - index,
+      tradeId: `demo-${symbol}-${1_000 - index}`,
+      symbol,
+      eventTime: new Date(now - index * 850).toISOString(),
+      price: price + (side === "BUY" ? 0 : -0.01) + (random() - 0.5) * price * 0.000015,
+      quantity: 0.002 + random() * 0.038,
+      side,
+    };
+  });
+}
+
+function watchlist(selected: MarketSymbol): WatchlistItem[] {
+  return (Object.keys(SYMBOL_META) as MarketSymbol[]).map((symbol) => ({
+    symbol,
+    lastPrice: SYMBOL_META[symbol].price,
+    priceChangePercent24h: SYMBOL_META[symbol].change,
+    favorite: symbol === selected,
+  }));
+}
+
+function createPipeline(now: number): PipelineSnapshot {
+  const lastEvent = new Date(now).toISOString();
+  const history = Array.from({ length: 361 }, (_, index) => {
+    const time = now - (360 - index) * 10_000;
+    const pulse = Math.sin(index / 7) * 76 + Math.cos(index / 3.7) * 38;
+    const latencyPulse = Math.max(0, Math.sin(index / 9) * 3 + (index === 68 ? 34 : 0));
+    return {
+      time: new Date(time).toISOString(),
+      throughput: 1_360 + pulse + (index % 19 === 0 ? 180 : 0),
+      latencyP95Ms: 24 + latencyPulse,
+    };
+  });
+
+  return {
+    sequence: 2_000,
+    throughput: 1_228,
+    latencyP95Ms: 86,
+    lastEventAgeSeconds: 0.4,
+    reconnects24h: 0,
+    candleCoverage1h: 100,
+    stages: [
+      ["source", "Simulator", 1_245, 12],
+      ["backend", "Spring Boot", 1_238, 28],
+      ["cache", "Redis", 1_236, 3],
+      ["database", "PostgreSQL", 1_234, 18],
+      ["socket", "WebSocket", 1_231, 7],
+      ["client", "React", 1_228, 4],
+    ].map(([id, name, eventsPerSecond, accumulatedLatencyMs], index) => ({
+      id: id as PipelineSnapshot["stages"][number]["id"],
+      name: String(name),
+      state: "HEALTHY" as const,
+      eventsPerSecond: Number(eventsPerSecond),
+      lastEvent: new Date(now + index * 3).toISOString(),
+      accumulatedLatencyMs: Number(accumulatedLatencyMs),
+    })),
+    history,
+    streams: [
+      { name: "Trades", freshnessSeconds: 0.4, receivedEvents: 1_104_228 },
+      { name: "Ticker 24h", freshnessSeconds: 0.3, receivedEvents: 86_312 },
+      { name: "1m candles", freshnessSeconds: 0.6, receivedEvents: 16_457 },
+    ].map((stream, index) => ({
+      ...stream,
+      state: "HEALTHY" as const,
+      lastEvent: new Date(now - index * 6).toISOString(),
+    })),
+    quality: [
+      { name: "Duplicates", value: "0 (0.00%)", window: "5 min" },
+      { name: "Trade gaps", value: "0", window: "5 min" },
+      { name: "Missing candles", value: "0", window: "1 h" },
+      { name: "Reconciliation errors", value: "0 (0.00%)", window: "5 min" },
+    ].map((metric) => ({ ...metric, state: "HEALTHY" as const })),
+    persistence: [
+      { name: "Last confirmed 1m candle", value: "11:18 (UTC)" },
+      { name: "PostgreSQL write latency (p95)", value: "18 ms" },
+      { name: "Redis cache hit rate", value: "99.72%" },
+      { name: "Pending PostgreSQL writes", value: "0" },
+    ].map((metric) => ({ ...metric, state: "HEALTHY" as const })),
+  };
+}
+
+export function createDemoSnapshot(
+  symbol: MarketSymbol,
+  interval: ChartInterval,
+  now = Date.now(),
+): MarketSnapshot {
+  const meta = SYMBOL_META[symbol];
+  const candles = createCandles(symbol, interval, now);
+  const lastCandle = candles[candles.length - 1];
+  const price = lastCandle?.close ?? meta.price;
+  const pipeline = createPipeline(now);
+
+  return {
+    provider: "DEMO",
+    sequence: 2_000,
+    serverTime: new Date(now).toISOString(),
+    ticker: {
+      sequence: 2_000,
+      symbol,
+      eventTime: new Date(now).toISOString(),
+      lastPrice: price,
+      priceChangePercent24h: meta.change,
+      quoteVolume24h: meta.volume,
+      highPrice24h: price * 1.018,
+      lowPrice24h: price * 0.973,
+      bidPrice: price - Math.max(0.01, price * 0.000004),
+      askPrice: price + Math.max(0.01, price * 0.000004),
+      latencyMs: 86,
+    },
+    candles,
+    trades: createTrades(symbol, price, now),
+    watchlist: watchlist(symbol),
+    kpis: {
+      sequence: 2_000,
+      return24hPercent: meta.change,
+      spreadAbsolute: Math.max(0.02, price * 0.000008),
+      spreadBps: 0.08,
+      realizedVolatility1hPercent: 0.72,
+      volatilityCoverageComplete: true,
+      aggressionImbalance5mPercent: 11.42,
+      aggressionNotional5m: 18_234_567.2,
+      tradeCount5m: 8_421,
+      vwap5m: price * 0.9992,
+      computedAt: new Date(now).toISOString(),
+    },
+    pipeline,
+  };
+}
+
+export function startDemoStream(
+  symbol: MarketSymbol,
+  interval: ChartInterval,
+  onEvent: (event: LiveEnvelope) => void,
+): () => void {
+  const random = mulberry32(hashSeed(`${symbol}-${interval}-live`));
+  const initial = createDemoSnapshot(symbol, interval);
+  let price = initial.ticker.lastPrice;
+  let tickerVersion = 2_000;
+  let candleVersion = 2_000;
+  let tradeVersion = 2_000;
+  let kpiVersion = 2_000;
+  let pipelineVersion = 2_000;
+  let currentCandle = initial.candles[initial.candles.length - 1];
+  let pipelineHistory = initial.pipeline.history;
+  let tick = 0;
+
+  const timer = window.setInterval(() => {
+    tick += 1;
+    const now = new Date();
+    const previous = price;
+    price = Math.max(price * 0.9, price + (random() - 0.486) * price * 0.00016);
+    tickerVersion += 1;
+    const ticker = {
+      ...initial.ticker,
+      sequence: tickerVersion,
+      eventTime: now.toISOString(),
+      lastPrice: price,
+      bidPrice: price - Math.max(0.01, price * 0.000004),
+      askPrice: price + Math.max(0.01, price * 0.000004),
+      latencyMs: 72 + Math.round(random() * 20),
+      priceChangePercent24h: initial.ticker.priceChangePercent24h + (price / previous - 1) * 100,
+    };
+    onEvent({
+      sequence: tickerVersion,
+      eventType: "TICKER",
+      symbol,
+      emittedAt: now.toISOString(),
+      payload: ticker,
+    });
+
+    tradeVersion += 1;
+    const side = price >= previous ? "BUY" : "SELL";
+    onEvent({
+      sequence: tradeVersion,
+      eventType: "TRADE",
+      symbol,
+      emittedAt: now.toISOString(),
+      payload: {
+        sequence: tradeVersion,
+        tradeId: `demo-${symbol}-${tradeVersion}`,
+        symbol,
+        eventTime: now.toISOString(),
+        price,
+        quantity: 0.001 + random() * 0.04,
+        side,
+      } satisfies Trade,
+    });
+
+    const emitCandle = (candle: Candle) => {
+      onEvent({
+        sequence: candle.sequence,
+        eventType: "CANDLE",
+        symbol,
+        emittedAt: now.toISOString(),
+        payload: candle,
+      });
+    };
+    const intervalMs = INTERVAL_MS[interval];
+    const nextOpenTime = Math.floor(now.getTime() / intervalMs) * intervalMs;
+    const currentOpenTime = new Date(currentCandle.openTime).getTime();
+    if (nextOpenTime > currentOpenTime) {
+      candleVersion += 1;
+      currentCandle = { ...currentCandle, sequence: candleVersion, closed: true };
+      emitCandle(currentCandle);
+
+      candleVersion += 1;
+      const volume = random() * 8;
+      currentCandle = {
+        sequence: candleVersion,
+        symbol,
+        interval,
+        openTime: new Date(nextOpenTime).toISOString(),
+        closeTime: new Date(nextOpenTime + intervalMs - 1).toISOString(),
+        open: previous,
+        high: Math.max(previous, price),
+        low: Math.min(previous, price),
+        close: price,
+        volume,
+        closed: false,
+      };
+      emitCandle(currentCandle);
+    } else {
+      candleVersion += 1;
+      currentCandle = {
+        ...currentCandle,
+        sequence: candleVersion,
+        high: Math.max(currentCandle.high, price),
+        low: Math.min(currentCandle.low, price),
+        close: price,
+        volume: currentCandle.volume + random() * 8,
+      };
+      emitCandle(currentCandle);
+    }
+
+    kpiVersion += 1;
+    onEvent({
+      sequence: kpiVersion,
+      eventType: "KPI",
+      symbol,
+      emittedAt: now.toISOString(),
+      payload: {
+        ...initial.kpis,
+        sequence: kpiVersion,
+        return24hPercent: ticker.priceChangePercent24h,
+        aggressionImbalance5mPercent: Math.max(-100, Math.min(100, 11 + Math.sin(tick / 5) * 9)),
+        vwap5m: price * (0.9996 + random() * 0.0004),
+        computedAt: now.toISOString(),
+      },
+    });
+
+    pipelineVersion += 1;
+    pipelineHistory = boundedAppend(
+      pipelineHistory,
+      {
+        time: now.toISOString(),
+        throughput: 1_220 + Math.sin(tick / 4) * 28,
+        latencyP95Ms: ticker.latencyMs,
+      },
+      361,
+    );
+    const pipeline = {
+      ...initial.pipeline,
+      sequence: pipelineVersion,
+      throughput: 1_220 + Math.round(Math.sin(tick / 4) * 28 + random() * 16),
+      latencyP95Ms: ticker.latencyMs,
+      lastEventAgeSeconds: 0.2 + random() * 0.4,
+      stages: initial.pipeline.stages.map((stage, index) => ({
+        ...stage,
+        eventsPerSecond: Math.max(1_100, 1_245 - index * 3 - tick % 5),
+        lastEvent: new Date(now.getTime() + index * 2).toISOString(),
+      })),
+      history: pipelineHistory,
+    };
+    onEvent({
+      sequence: pipelineVersion,
+      eventType: "PIPELINE",
+      emittedAt: now.toISOString(),
+      payload: pipeline,
+    });
+  }, 1_000);
+
+  return () => window.clearInterval(timer);
+}

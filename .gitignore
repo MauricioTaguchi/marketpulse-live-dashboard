@@ -1,0 +1,30 @@
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Java
+backend/target/
+*.log
+
+# Node
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Local configuration
+.env
+*.local
+
+# Runtime data
+.data/
+postgres-data/
+redis-data/
+
+# QA artifacts
+qa/
+playwright-report/
+test-results/
+
