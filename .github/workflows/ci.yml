@@ -55,6 +55,45 @@ jobs:
       - name: Smoke-test REST and frontend
         run: |
           curl --fail --retry 10 --retry-all-errors --retry-delay 2 http://localhost:8080/api/v1/markets/BTCUSDT/snapshot
+          forecast_url=http://localhost:8080/api/v1/markets/BTCUSDT/forecast
+          for attempt in $(seq 1 15); do
+            forecast_response=$(curl --silent --show-error --fail "$forecast_url") || true
+            if jq --exit-status '
+              .status == "READY"
+              and (.referencePrice > 0)
+              and (.validUntil | type == "string" and length > 0)
+              and (.forecasts | length == 2)
+              and ([.forecasts[].horizonMinutes] | sort == [15, 60])
+              and all(.forecasts[];
+                (.projectedPrice > 0)
+                and (.predictionInterval.confidenceLevelPercent == 80)
+                and (.predictionInterval.lowerPrice > 0)
+                and (.predictionInterval.lowerPrice <= .projectedPrice)
+                and (.projectedPrice <= .predictionInterval.upperPrice)
+                and (.direction.upProbabilityPercent >= 0 and .direction.upProbabilityPercent <= 100)
+                and (.direction.stableProbabilityPercent >= 0 and .direction.stableProbabilityPercent <= 100)
+                and (.direction.downProbabilityPercent >= 0 and .direction.downProbabilityPercent <= 100)
+                and (([
+                  .direction.upProbabilityPercent,
+                  .direction.stableProbabilityPercent,
+                  .direction.downProbabilityPercent
+                ] | add) >= 99.999)
+                and (([
+                  .direction.upProbabilityPercent,
+                  .direction.stableProbabilityPercent,
+                  .direction.downProbabilityPercent
+                ] | add) <= 100.001)
+                and (.backtest.samples > 0)
+              )
+            ' >/dev/null 2>&1 <<<"$forecast_response"; then
+              break
+            fi
+            if [ "$attempt" -eq 15 ]; then
+              echo "Forecast did not reach READY status. Last response: $forecast_response"
+              exit 1
+            fi
+            sleep 2
+          done
           curl --fail http://localhost:3000/healthz
       - name: Stop the stack
         if: always()

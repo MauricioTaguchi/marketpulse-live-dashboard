@@ -3,12 +3,13 @@ import { runtimeConfig } from "../config";
 import { createDemoSnapshot, startDemoStream } from "../data/demo";
 import {
   applyLiveEnvelope,
+  mergeForecastBootstrap,
   mergeQueuedEvents,
   preserveEphemeralBuffers,
   stateFromSnapshot,
   withConnectionState,
 } from "../lib/liveState";
-import { fetchInitialSnapshot } from "../services/api";
+import { fetchForecastSnapshot, fetchInitialSnapshot } from "../services/api";
 import { connectLiveClient } from "../services/liveClient";
 import type {
   ChartInterval,
@@ -110,6 +111,17 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
       scheduleRecovery();
     }
 
+    async function loadForecastAfterSnapshot(generation: number) {
+      try {
+        const forecast = await fetchForecastSnapshot(symbol);
+        if (!active || generation !== loadGeneration || usingDemo) return;
+        setState((current) => mergeForecastBootstrap(current, forecast));
+      } catch {
+        // Forecasting is optional. Its failure must never degrade the live
+        // market stream or activate the client-side demo fallback.
+      }
+    }
+
     async function loadSnapshotAfterSubscribe() {
       if (!active || !transportReady) return;
       const generation = ++loadGeneration;
@@ -135,6 +147,7 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
             : loaded,
           "LIVE",
         ));
+        void loadForecastAfterSnapshot(generation);
       } catch {
         if (!active || generation !== loadGeneration) return;
         activateDemo();

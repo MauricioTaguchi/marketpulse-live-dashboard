@@ -53,7 +53,7 @@ describe("live client", () => {
     });
 
     stomp.client.onConnect?.();
-    expect(stomp.client.subscribe).toHaveBeenCalledTimes(7);
+    expect(stomp.client.subscribe).toHaveBeenCalledTimes(8);
     expect(onSubscribed).not.toHaveBeenCalled();
     stomp.receiptCallback?.();
     expect(onSubscribed).toHaveBeenCalledOnce();
@@ -104,7 +104,53 @@ describe("live client", () => {
     });
     expect(onEvent.mock.calls.at(-1)?.[0].payload.tradeId).toBe("987654");
 
+    stomp.callbacks.get("/topic/market/BTCUSDT/forecast")?.({
+      body: JSON.stringify({
+        schemaVersion: 1,
+        type: "FORECAST",
+        symbol: "BTCUSDT",
+        version: 14,
+        emittedAt: "2026-08-31T12:00:02Z",
+        data: {
+          schemaVersion: 1,
+          provider: "BINANCE",
+          symbol: "BTCUSDT",
+          interval: "1m",
+          asOf: null,
+          referencePrice: null,
+          status: "UNAVAILABLE",
+          forecasts: [],
+          dataQuality: {
+            closedCandlesUsed: 0,
+            consecutiveCandles: 0,
+            coveragePercent: 0,
+            latestCandleAgeSeconds: 0
+          },
+          generatedAt: "2026-08-31T12:00:02Z",
+          validUntil: "2026-08-31T12:00:02Z",
+          statusMessage: "Unavailable",
+          disclaimer: "Experimental"
+        }
+      }),
+    });
+    expect(onEvent.mock.calls.at(-1)?.[0]).toMatchObject({
+      eventType: "FORECAST",
+      symbol: "BTCUSDT",
+      sequence: 14,
+      payload: { status: "UNAVAILABLE", referencePrice: null },
+    });
+
     const beforeInvalid = onEvent.mock.calls.length;
+    stomp.callbacks.get("/topic/market/BTCUSDT/forecast")?.({
+      body: JSON.stringify({
+        schemaVersion: 1,
+        type: "FORECAST",
+        symbol: "BTCUSDT",
+        version: 15,
+        emittedAt: "2026-08-31T12:00:03Z",
+        data: { schemaVersion: 2 },
+      }),
+    });
     stomp.callbacks.get("/topic/system/status")?.({
       body: JSON.stringify({ schemaVersion: 2, type: "SYSTEM_STATUS", version: 1, data: {} }),
     });

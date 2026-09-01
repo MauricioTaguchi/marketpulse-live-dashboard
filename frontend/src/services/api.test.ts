@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pipelineFromApi, tickerFromApi } from "./api";
+import { forecastFromApi, pipelineFromApi, tickerFromApi } from "./api";
 
 describe("tickerFromApi", () => {
   it("uses the actual bid and ask provided by the backend", () => {
@@ -69,5 +69,182 @@ describe("tickerFromApi", () => {
     expect(pipeline.stages.find((stage) => stage.id === "backend")?.state).toBe("DEGRADED");
     expect(pipeline.stages.find((stage) => stage.id === "database")?.state).toBe("DEGRADED");
     expect(pipeline.stages.find((stage) => stage.id === "socket")?.state).toBe("DEGRADED");
+  });
+});
+
+function validForecastPayload() {
+  const point = (horizonMinutes: 15 | 60) => ({
+    horizonMinutes,
+    targetTime: horizonMinutes === 15 ? "2026-08-31T12:15:00Z" : "2026-08-31T13:00:00Z",
+    selectedModel: "EWMA_LOG_RETURN",
+    projectedPrice: horizonMinutes === 15 ? "112150.50" : "112260.75",
+    projectedReturnPercent: horizonMinutes === 15 ? 0.134 : 0.233,
+    predictionInterval: {
+      confidenceLevelPercent: 80,
+      lowerPrice: 111500,
+      upperPrice: 112800,
+      lowerReturnPercent: -0.447,
+      upperReturnPercent: 0.714,
+    },
+    direction: {
+      stableThresholdPercent: horizonMinutes === 15 ? 0.1 : 0.2,
+      upProbabilityPercent: 58,
+      stableProbabilityPercent: 24,
+      downProbabilityPercent: 18,
+      label: "UP",
+      probabilityBasis: "EMPIRICAL_RESIDUAL_FREQUENCY",
+    },
+    backtest: {
+      samples: 80,
+      maePercent: 0.31,
+      rmsePercent: 0.42,
+      directionalAccuracyPercent: 56,
+      intervalCoveragePercent: 81,
+    },
+  });
+  return {
+      schemaVersion: 1,
+      provider: "binance",
+      symbol: "BTCUSDT",
+      interval: "1m",
+      status: "READY",
+      asOf: "2026-08-31T12:00:00Z",
+      referencePrice: "112000.25",
+      forecasts: [point(15), point(60)],
+      dataQuality: {
+        closedCandlesUsed: 180,
+        consecutiveCandles: 180,
+        coveragePercent: 100,
+        latestCandleAgeSeconds: 4,
+      },
+      generatedAt: "2026-08-31T12:00:02Z",
+      validUntil: "2026-08-31T12:02:00Z",
+      statusMessage: "Ready",
+      disclaimer: "Experimental only",
+  };
+}
+
+describe("forecastFromApi", () => {
+  it("strictly normalizes a complete aggregated forecast", () => {
+    const forecast = forecastFromApi(validForecastPayload(), "BTCUSDT");
+
+    expect(forecast).toMatchObject({
+      provider: "BINANCE",
+      symbol: "BTCUSDT",
+      status: "READY",
+      referencePrice: 112000.25,
+      dataQuality: { closedCandlesUsed: 180 },
+      validUntil: "2026-08-31T12:02:00Z",
+    });
+    expect(forecast?.forecasts).toHaveLength(2);
+    expect(forecast?.forecasts[0]).toMatchObject({
+      horizonMinutes: 15,
+      projectedPrice: 112150.5,
+      direction: { label: "UP", upProbabilityPercent: 58 },
+      predictionInterval: { confidenceLevelPercent: 80 },
+    });
+  });
+
+  it("keeps disabled forecasts explicit instead of fabricating forecast points", () => {
+    const forecast = forecastFromApi({
+      schemaVersion: 1,
+      provider: "BINANCE",
+      symbol: "ETHUSDT",
+      interval: "1m",
+      status: "DISABLED",
+      asOf: null,
+      referencePrice: null,
+      forecasts: [],
+      dataQuality: {
+        closedCandlesUsed: 0,
+        consecutiveCandles: 0,
+        coveragePercent: 0,
+        latestCandleAgeSeconds: 0,
+      },
+      generatedAt: "2026-08-31T12:00:02Z",
+      validUntil: "2026-08-31T12:00:02Z",
+      statusMessage: "Forecasting is disabled.",
+      disclaimer: "Experimental only",
+    }, "ETHUSDT");
+
+    expect(forecast?.status).toBe("DISABLED");
+    expect(forecast?.asOf).toBeNull();
+    expect(forecast?.referencePrice).toBeNull();
+    expect(forecast?.forecasts).toEqual([]);
+    expect(forecast?.statusMessage).toBe("Forecasting is disabled.");
+  });
+
+  it.each(["STALE_DATA", "INSUFFICIENT_DATA"] as const)(
+    "preserves valid market references for %s",
+    (status) => {
+      const forecast = forecastFromApi({
+        ...validForecastPayload(),
+        status,
+        forecasts: [],
+        asOf: "2026-08-31T11:59:00Z",
+        referencePrice: 111_950.25,
+        statusMessage: status === "STALE_DATA" ? "Latest candle is stale." : "More candles are required.",
+      }, "BTCUSDT");
+
+      expect(forecast).toMatchObject({
+        status,
+        asOf: "2026-08-31T11:59:00Z",
+        referencePrice: 111_950.25,
+        forecasts: [],
+      });
+    },
+  );
+
+  it("rejects absent or malformed market reference fields", () => {
+    const valid = validForecastPayload();
+    const { asOf: _asOf, ...withoutAsOf } = valid;
+    const { referencePrice: _referencePrice, ...withoutReferencePrice } = valid;
+    const invalidPayloads = [
+      withoutAsOf,
+      withoutReferencePrice,
+      { ...valid, asOf: "not-an-instant" },
+      { ...valid, referencePrice: "not-a-number" },
+      { ...valid, referencePrice: 0 },
+    ];
+
+    for (const payload of invalidPayloads) {
+      expect(forecastFromApi(payload, "BTCUSDT")).toBeNull();
+    }
+  });
+
+  it("rejects schema, identity, enum, and completeness violations", () => {
+    const invalidPayloads = [
+      { ...validForecastPayload(), schemaVersion: 2 },
+      { ...validForecastPayload(), symbol: "ETHUSDT" },
+      { ...validForecastPayload(), interval: "5m" },
+      { ...validForecastPayload(), status: "MAYBE" },
+      { ...validForecastPayload(), forecasts: validForecastPayload().forecasts.slice(0, 1) },
+      {
+        ...validForecastPayload(),
+        forecasts: validForecastPayload().forecasts.map((point, index) =>
+          index === 0 ? { ...point, selectedModel: "UNKNOWN_MODEL" } : point),
+      },
+      {
+        ...validForecastPayload(),
+        forecasts: validForecastPayload().forecasts.map((point, index) =>
+          index === 0 ? { ...point, direction: { ...point.direction, label: "BULLISH" } } : point),
+      },
+      {
+        ...validForecastPayload(),
+        forecasts: validForecastPayload().forecasts.map((point, index) =>
+          index === 0
+            ? { ...point, direction: { ...point.direction, probabilityBasis: "MODEL_GUESS" } }
+            : point),
+      },
+      {
+        ...validForecastPayload(),
+        forecasts: validForecastPayload().forecasts.map((point, index) =>
+          index === 0 ? { ...point, projectedPrice: Number.NaN } : point),
+      },
+    ];
+
+    for (const payload of invalidPayloads) {
+      expect(forecastFromApi(payload, "BTCUSDT")).toBeNull();
+    }
   });
 });

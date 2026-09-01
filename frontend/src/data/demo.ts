@@ -2,6 +2,9 @@ import { boundedAppend } from "../lib/liveState";
 import type {
   Candle,
   ChartInterval,
+  ForecastHorizonMinutes,
+  ForecastPoint,
+  ForecastSnapshot,
   LiveEnvelope,
   MarketSnapshot,
   MarketSymbol,
@@ -22,6 +25,8 @@ const INTERVAL_MS: Record<ChartInterval, number> = {
   "15m": 900_000,
   "1h": 3_600_000,
 };
+
+const DEMO_FORECAST_DISCLAIMER = "Simulation only. Values are generated locally for interface demonstration; they are not a market forecast or financial advice.";
 
 function hashSeed(value: string): number {
   let hash = 2_166_136_261;
@@ -97,6 +102,114 @@ function watchlist(selected: MarketSymbol): WatchlistItem[] {
     priceChangePercent24h: SYMBOL_META[symbol].change,
     favorite: symbol === selected,
   }));
+}
+
+function rounded(value: number, digits = 2): number {
+  const scale = 10 ** digits;
+  return Math.round(value * scale) / scale;
+}
+
+function demoProbabilities(
+  projectedReturnPercent: number,
+  stableThresholdPercent: number,
+): Pick<ForecastPoint["direction"], "upProbabilityPercent" | "stableProbabilityPercent" | "downProbabilityPercent" | "label"> {
+  if (Math.abs(projectedReturnPercent) <= stableThresholdPercent) {
+    return {
+      upProbabilityPercent: 24,
+      stableProbabilityPercent: 52,
+      downProbabilityPercent: 24,
+      label: "STABLE",
+    };
+  }
+  const leading = Math.min(76, 58 + Math.abs(projectedReturnPercent) * 24);
+  const stable = 18;
+  const trailing = 100 - leading - stable;
+  return projectedReturnPercent > 0
+    ? {
+        upProbabilityPercent: rounded(leading),
+        stableProbabilityPercent: stable,
+        downProbabilityPercent: rounded(trailing),
+        label: "UP",
+      }
+    : {
+        upProbabilityPercent: rounded(trailing),
+        stableProbabilityPercent: stable,
+        downProbabilityPercent: rounded(leading),
+        label: "DOWN",
+      };
+}
+
+function createDemoForecastPoint(
+  symbol: MarketSymbol,
+  referencePrice: number,
+  horizonMinutes: ForecastHorizonMinutes,
+  now: number,
+): ForecastPoint {
+  const symbolBias: Record<MarketSymbol, number> = {
+    BTCUSDT: 0.14,
+    ETHUSDT: 0.19,
+    SOLUSDT: -0.12,
+  };
+  const horizonScale = Math.sqrt(horizonMinutes / 15);
+  const projectedReturnPercent = rounded(symbolBias[symbol] * horizonScale, 4);
+  const stableThresholdPercent = horizonMinutes === 15 ? 0.1 : 0.2;
+  const halfWidthPercent = rounded((horizonMinutes === 15 ? 0.48 : 0.94) + Math.abs(symbolBias[symbol]), 4);
+  const lowerReturnPercent = projectedReturnPercent - halfWidthPercent;
+  const upperReturnPercent = projectedReturnPercent + halfWidthPercent;
+  const probabilities = demoProbabilities(projectedReturnPercent, stableThresholdPercent);
+
+  return {
+    horizonMinutes,
+    targetTime: new Date(now + horizonMinutes * 60_000).toISOString(),
+    selectedModel: "DEMO_SCENARIO",
+    projectedPrice: referencePrice * (1 + projectedReturnPercent / 100),
+    projectedReturnPercent,
+    predictionInterval: {
+      confidenceLevelPercent: 80,
+      lowerPrice: referencePrice * (1 + lowerReturnPercent / 100),
+      upperPrice: referencePrice * (1 + upperReturnPercent / 100),
+      lowerReturnPercent,
+      upperReturnPercent,
+    },
+    direction: {
+      stableThresholdPercent,
+      ...probabilities,
+      probabilityBasis: "DEMO_SCENARIO",
+    },
+    backtest: null,
+  };
+}
+
+function createDemoForecast(
+  symbol: MarketSymbol,
+  referencePrice: number,
+  candles: readonly Candle[],
+  now: number,
+): ForecastSnapshot {
+  const closedCandles = candles.filter((candle) => candle.closed).length;
+  return {
+    schemaVersion: 1,
+    provider: "DEMO",
+    symbol,
+    interval: "1m",
+    asOf: new Date(now).toISOString(),
+    referencePrice,
+    status: "READY",
+    forecasts: [
+      createDemoForecastPoint(symbol, referencePrice, 15, now),
+      createDemoForecastPoint(symbol, referencePrice, 60, now),
+    ],
+    dataQuality: {
+      closedCandlesUsed: closedCandles,
+      consecutiveCandles: closedCandles,
+      coveragePercent: 100,
+      latestCandleAgeSeconds: 0,
+    },
+    generatedAt: new Date(now).toISOString(),
+    validUntil: new Date(now + 30_000).toISOString(),
+    statusMessage: "Simulation only; no predictive model or historical backtest is running.",
+    disclaimer: DEMO_FORECAST_DISCLAIMER,
+  };
 }
 
 function createPipeline(now: number): PipelineSnapshot {
@@ -203,6 +316,7 @@ export function createDemoSnapshot(
       vwap5m: price * 0.9992,
       computedAt: new Date(now).toISOString(),
     },
+    forecast: createDemoForecast(symbol, price, candles, now),
     pipeline,
   };
 }
@@ -219,6 +333,7 @@ export function startDemoStream(
   let candleVersion = 2_000;
   let tradeVersion = 2_000;
   let kpiVersion = 2_000;
+  let forecastVersion = 2_000;
   let pipelineVersion = 2_000;
   let currentCandle = initial.candles[initial.candles.length - 1];
   let pipelineHistory = initial.pipeline.history;
@@ -327,6 +442,18 @@ export function startDemoStream(
         computedAt: now.toISOString(),
       },
     });
+
+    if (tick % 15 === 0) {
+      forecastVersion += 1;
+      const candles = [...initial.candles.slice(0, -1), currentCandle];
+      onEvent({
+        sequence: forecastVersion,
+        eventType: "FORECAST",
+        symbol,
+        emittedAt: now.toISOString(),
+        payload: createDemoForecast(symbol, price, candles, now.getTime()),
+      });
+    }
 
     pipelineVersion += 1;
     pipelineHistory = boundedAppend(

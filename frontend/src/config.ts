@@ -28,6 +28,7 @@ export const endpoints = {
   candles: (symbol: MarketSymbol, interval: ChartInterval) =>
     `${apiBase}/api/v1/markets/${symbol}/candles?interval=${interval}&limit=180`,
   kpis: (symbol: MarketSymbol) => `${apiBase}/api/v1/markets/${symbol}/kpis`,
+  forecast: (symbol: MarketSymbol) => `${apiBase}/api/v1/markets/${symbol}/forecast`,
   systemStatus: `${apiBase}/api/v1/system/status`,
 } as const;
 
@@ -36,5 +37,6 @@ export const topics = {
   candle: (symbol: MarketSymbol) => `/topic/market/${symbol}/candle`,
   trades: (symbol: MarketSymbol) => `/topic/market/${symbol}/trades`,
   kpis: (symbol: MarketSymbol) => `/topic/market/${symbol}/kpis`,
+  forecast: (symbol: MarketSymbol) => `/topic/market/${symbol}/forecast`,
   systemStatus: "/topic/system/status",
 } as const;
