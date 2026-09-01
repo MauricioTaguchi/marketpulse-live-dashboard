@@ -2,9 +2,9 @@
 
 A **near-real-time**, event-driven cryptocurrency and data-pipeline observability dashboard built with Java, Spring Boot, React, PostgreSQL, and Redis.
 
-[Architecture](docs/architecture.md) · [Forecasting](docs/forecasting.md) · [KPI definitions](docs/kpis.md) · [Design system](docs/design-system.md)
+[Architecture](docs/architecture.md) · [KPI definitions](docs/kpis.md) · [Design system](docs/design-system.md)
 
-MarketPulse consumes public Binance Spot data, normalizes and processes events in the backend, keeps recent state in memory and Redis, persists closed candles in PostgreSQL, and streams updates to the interface over WebSocket/STOMP. The project demonstrates an end-to-end pipeline — from source to chart — with market, data-quality, operational-health, and experimental statistical-forecast metrics.
+MarketPulse consumes public Binance Spot data, normalizes and processes events in the backend, keeps recent state in memory and Redis, persists closed candles in PostgreSQL, and streams updates to the interface over WebSocket/STOMP. The project demonstrates an end-to-end pipeline — from source to chart — with market, data-quality, and operational-health metrics.
 
 > **Near-real-time, not hard real-time:** latency depends on the source, network, processing, and rendering. The system measures it instead of promising a fixed duration.
 
@@ -19,7 +19,6 @@ MarketPulse consumes public Binance Spot data, normalizes and processes events i
 - Safe normalization with `BigDecimal`, UTC timestamps with `Instant`, per-topic monotonic versions, and deduplication.
 - Dashboard updates over WebSocket/STOMP, with no periodic browser polling.
 - Candlestick and volume charts, watchlist, recent trades, and explicit connection states.
-- Experimental 15- and 60-minute statistical forecasts with empirical 80% intervals, direction probabilities, and chronological holdout metrics.
 - Pipeline view with throughput, ingestion p95 latency, per-stream freshness, coverage, and reconnections; advanced quality metrics are explicitly unavailable when evidence is insufficient.
 - Redis for snapshots and the current candle; PostgreSQL for closed candles and checkpoints.
 - Idempotent UPSERT and final-candle publication only after a successful commit.
@@ -36,11 +35,8 @@ flowchart TD
     R["Binance REST"] --> B
     B --> C["Redis: hot state"]
     B --> D["PostgreSQL: candles and checkpoints"]
-    D --> P["Statistical forecast engine"]
     C --> E["WebSocket / STOMP"]
     D --> F["REST API"]
-    P --> E
-    P --> F
     E --> G["React + ApexCharts"]
     F --> G
 ```
@@ -53,11 +49,10 @@ The browser never calls Binance directly. The backend centralizes event validati
 2. Each event is validated, normalized, and keeps its upstream order; every published topic receives a monotonic version.
 3. The snapshot and current candle update memory and Redis with TTLs.
 4. Closed candles are persisted idempotently in PostgreSQL.
-5. The forecast engine evaluates consecutive closed candles, validates its model against a random-walk baseline, and publishes 15- and 60-minute projections.
-6. REST provides initial state and history; STOMP sends subsequent updates.
-7. The frontend combines both sources without replaying old events and updates only the affected components.
+5. REST provides initial state and history; STOMP sends subsequent updates.
+6. The frontend combines both sources without replaying old events and updates only the affected components.
 
-See [docs/architecture.md](docs/architecture.md) for details about resilience, consistency, and scaling, and [docs/forecasting.md](docs/forecasting.md) for the forecast method, validation, and limitations.
+See [docs/architecture.md](docs/architecture.md) for details about resilience, consistency, and scaling.
 
 ## Stack
 
@@ -80,26 +75,17 @@ After downloading and extracting the project:
 
 ```bash
 cd marketpulse-live-dashboard
-test -f .env || cp .env.example .env
 ```
-
-The commands below work in **Git Bash on Windows**. Docker Desktop must be open and show `Engine running`.
 
 ### Live mode
 
 Start the application with public Binance data. No API key is required:
 
 ```bash
-docker compose up --build -d
+docker compose up --build
 ```
 
-Wait until every service is healthy:
-
-```bash
-docker compose ps
-```
-
-Then open [http://localhost:3000](http://localhost:3000). The backend is available at `http://localhost:8080`.
+Open [http://localhost:3000](http://localhost:3000). The backend is available at `http://localhost:8080`.
 
 The `marketpulse` credentials in `.env.example` are for local development only. When changing `FRONTEND_PORT`, include the new origin in `CORS_ALLOWED_ORIGINS`.
 
@@ -108,96 +94,23 @@ The `marketpulse` credentials in `.env.example` are for local development only. 
 Start the same application with a deterministic local source, suitable for development and demonstrations that do not depend on Binance at runtime:
 
 ```bash
-SPRING_PROFILES_ACTIVE=demo docker compose up --build -d
+SPRING_PROFILES_ACTIVE=demo docker compose up --build
 ```
 
 On PowerShell:
 
 ```powershell
 $env:SPRING_PROFILES_ACTIVE = "demo"
-docker compose up --build -d
+docker compose up --build
 ```
 
 Demo-mode values are simulated and do not represent market quotes.
 
-### Forecast configuration
-
-Forecasting is enabled by default. To keep the setting between sessions, open the local `.env` from Git Bash:
-
-```bash
-notepad .env
-```
-
-Use these settings:
-
-```dotenv
-FORECAST_ENABLED=true
-FORECAST_HISTORY_LIMIT=500
-FORECAST_MINIMUM_HISTORY=180
-FORECAST_REFRESH_INTERVAL=15s
-FORECAST_MAX_DATA_AGE=3m
-```
-
-Apply changes with:
-
-```bash
-docker compose up --build -d
-```
-
-For a one-time run, explicitly enable or disable forecasting with:
-
-```bash
-FORECAST_ENABLED=true docker compose up --build -d
-FORECAST_ENABLED=false docker compose up --build -d
-```
-
-`FORECAST_HISTORY_LIMIT` caps the loaded window, `FORECAST_MINIMUM_HISTORY`
-defines the minimum consecutive history, `FORECAST_REFRESH_INTERVAL` controls
-STOMP updates, and `FORECAST_MAX_DATA_AGE` rejects an old latest candle as
-`STALE_DATA`. With `FORECAST_ENABLED=false`, calculation is skipped while REST
-and STOMP may still report `DISABLED`.
-
-The REST endpoint calculates on demand; STOMP publishes on the configured
-cadence. A response can also report `INSUFFICIENT_DATA` or `UNAVAILABLE`, and
-`validUntil` tells the client when to stop treating that snapshot as current.
-Inspect the current BTC/USDT result from Git Bash with:
-
-```bash
-curl http://localhost:8080/api/v1/markets/BTCUSDT/forecast
-```
-
-See [docs/forecasting.md](docs/forecasting.md) before interpreting the output.
-
-### Everyday Docker commands
-
-Build the images without starting services:
-
-```bash
-docker compose build
-```
-
-Start already-created services, stop them while preserving containers, or restart them:
-
-```bash
-docker compose start
-docker compose stop
-docker compose restart
-```
-
-Check status and follow application logs:
-
-```bash
-docker compose ps
-docker compose logs -f backend frontend
-```
-
-Press `Ctrl+C` to leave log-following mode; the services keep running. To stop and remove the application containers and networks while preserving database volumes:
+To stop the services, press `Ctrl+C`, then run:
 
 ```bash
 docker compose down
 ```
-
-Use `docker compose down --volumes` only when you intentionally want to delete the local PostgreSQL and Redis data as well.
 
 ## Manual setup
 
@@ -218,7 +131,7 @@ In another terminal:
 
 ```bash
 cd frontend
-test -f .env || cp .env.example .env
+cp .env.example .env
 npm ci
 npm run dev
 ```
@@ -235,7 +148,6 @@ Open [http://localhost:5173](http://localhost:5173). To force only the interface
 | `GET` | `/api/v1/markets/{symbol}/snapshot` | Current snapshot and reference version |
 | `GET` | `/api/v1/markets/{symbol}/candles?interval=1m&limit=500` | Closed history plus the current candle, when available |
 | `GET` | `/api/v1/markets/{symbol}/kpis` | Analytical KPIs for the selected market |
-| `GET` | `/api/v1/markets/{symbol}/forecast` | Experimental 15- and 60-minute statistical forecast |
 | `GET` | `/api/v1/system/status` | Stream and dependency status |
 | `GET` | `/actuator/health` | Application health check |
 | `GET` | `/actuator/prometheus` | Prometheus-format metrics |
@@ -250,10 +162,9 @@ Connect to `/ws` and subscribe to the required topics:
 | `/topic/market/{symbol}/candle` | Partial or closed one-minute candle |
 | `/topic/market/{symbol}/trades` | Recent trades |
 | `/topic/market/{symbol}/kpis` | Updated KPIs |
-| `/topic/market/{symbol}/forecast` | Updated experimental forecast |
 | `/topic/system/status` | Connection, freshness, and dependencies |
 
-STOMP envelopes carry `schemaVersion`, `type`, `version`, and `emittedAt`. Market events also include `symbol`, `sourceEventTime`, and `receivedAt` inside `data`. The `version` field orders each topic; `sourceSequence` inside an event identifies upstream order. Forecast snapshots include an operational `status`, `generatedAt`, and `validUntil`; REST calculates them on demand, while STOMP recalculates and publishes them on the configured cadence.
+STOMP envelopes carry `schemaVersion`, `type`, `version`, and `emittedAt`. Market events also include `symbol`, `sourceEventTime`, and `receivedAt` inside `data`. The `version` field orders each topic; `sourceSequence` inside an event identifies upstream order.
 
 ## KPIs
 
@@ -261,7 +172,6 @@ STOMP envelopes carry `schemaVersion`, `type`, `version`, and `emittedAt`. Marke
 | --- | --- |
 | Market | current price, rolling 24h return, rolling 24h notional volume, and best bid/ask spread |
 | Analytics | one-hour realized volatility and five-minute aggressor-flow imbalance |
-| Forecast | 15- and 60-minute point estimates, empirical 80% intervals, direction probabilities, and chronological holdout metrics |
 | Pipeline | throughput, per-stream freshness, ingestion p95 latency, and reconnections |
 | Quality | candle coverage; gap rate, duplicate rate, and volume reconciliation documented for future instrumentation |
 
@@ -295,7 +205,6 @@ marketpulse-live-dashboard/
 ├── frontend/                # React, charts, and Overview/Pipeline views
 ├── docs/
 │   ├── architecture.md      # Flow, consistency, resilience, and security
-│   ├── forecasting.md       # Forecast method, validation, controls, and limitations
 │   ├── kpis.md              # Indicator definitions and formulas
 │   ├── design-system.md     # Visual and responsive rules
 │   └── design/              # Application screenshots
@@ -314,7 +223,6 @@ marketpulse-live-dashboard/
 - **REST + STOMP bootstrap:** the frontend subscribes first, buffers messages, loads the snapshot/history, and applies only later sequences.
 - **Bounded update pressure:** backend coalescing and frontend ring buffers prevent unbounded queue growth.
 - **Explicit precision and time:** financial values use `BigDecimal`; timestamps use UTC `Instant` values.
-- **Chronological forecast evaluation:** model selection, residual calibration, and final holdout use successive time segments. The holdout evaluates the calibrated point, probabilistic label, and interval that the method presents; EWMA falls back to a naive random walk when it does not improve initial-selection MAE.
 - **Simple broker for the MVP:** Spring's SimpleBroker supports one instance; multiple replicas require a broker relay such as RabbitMQ.
 
 ## Known limitations
@@ -328,14 +236,11 @@ marketpulse-live-dashboard/
 - Live candles are ingested and stored at `1m`; the market view's `5m`, `15m`, and `1h` controls remain disabled until backend aggregation is implemented. Pipeline time windows remain available.
 - This MVP's frontend selector and watchlist model `BTCUSDT`, `ETHUSDT`, and `SOLUSDT`; when changing backend `MARKET_SYMBOLS`, also update `frontend/src/types/market.ts` and demo metadata.
 - Demo mode supports development and presentation; its values are not real financial data.
-- Forecasts use price history only. They do not include news, order-book depth, fees, slippage, liquidity shocks, or regime-change detection.
-- Forecast intervals are empirical and nominal, not guarantees. Direction probabilities are Laplace-smoothed residual scenarios around the current raw estimate and can fail out of sample.
-- Demo mode validates the forecast pipeline and interface behavior, not predictive accuracy.
 - This repository does not claim a public deployment URL or capacity benchmark.
 
 ## Disclaimer
 
-This is an educational and portfolio project. Its data, charts, indicators, forecasts, and probabilities are experimental and are not investment advice, an offer, a guarantee, or a buy/sell signal. Cryptocurrency markets involve risk; financial decisions should rely on official sources and independent assessment.
+This is an educational and portfolio project. Its data, charts, and indicators are not investment advice, an offer, or a buy/sell signal. Cryptocurrency markets involve risk; financial decisions should rely on official sources and independent assessment.
 
 Contributions are welcome through issues and pull requests.
 

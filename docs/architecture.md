@@ -5,8 +5,7 @@
 MarketPulse is an **event-driven, near-real-time** market monitor. It consumes
 public Binance Spot data, normalizes events in Java, maintains current state in
 Redis, persists closed candles in PostgreSQL, and distributes updates to React
-over WebSocket/STOMP. A bounded statistical-forecast stage derives experimental
-15- and 60-minute projections from consecutive closed candles.
+over WebSocket/STOMP.
 
 The system makes no hard-real-time guarantee: end-to-end latency depends on the
 source cadence, network, processing, queues, and rendering. MarketPulse measures
@@ -19,11 +18,8 @@ flowchart LR
     B --> C["Normalization and deduplication"]
     C --> D["Redis: hot state"]
     C --> E["PostgreSQL: closed candles"]
-    E --> P["Forecast engine"]
     D --> F["STOMP"]
-    E --> G["REST API"]
-    P --> F
-    P --> G
+    E --> G["Historical REST API"]
     F --> H["React + ApexCharts"]
     G --> H
 ```
@@ -53,9 +49,6 @@ reconciles the latest window. The browser never calls Binance directly.
 5. A closed candle is persisted with an idempotent UPSERT. Its checkpoint is
    updated in the same transaction.
 6. The final candle version is published only after the transaction commits.
-7. A forecast REST request calculates on demand. Independently, the scheduled
-   publisher recalculates at `FORECAST_REFRESH_INTERVAL` and emits the result
-   over STOMP.
 
 ## Storage responsibilities
 
@@ -71,11 +64,6 @@ persisted. If PostgreSQL fails, historical access is degraded. Once the
 database recovers, periodic REST reconciliation idempotently reapplies the
 configured window.
 
-Forecasts are derived read models, not a durable market-data source of truth.
-They can be recalculated from closed candles. A forecast that cannot meet its
-history or freshness requirements reports an explicit non-ready state instead
-of inventing a result.
-
 ## Consistent frontend bootstrap
 
 To reduce the race window between REST and WebSocket:
@@ -84,7 +72,7 @@ To reduce the race window between REST and WebSocket:
 2. it temporarily buffers incoming events;
 3. it fetches the snapshot and history through REST;
 4. it maintains an independent version reference for ticker, candle, trade,
-   KPI, forecast, and pipeline-status streams;
+   KPI, and pipeline-status streams;
 5. it discards stale messages within each stream and applies subsequent
    messages in emission order.
 
@@ -98,7 +86,6 @@ REST:
 - `GET /api/v1/markets/{symbol}/snapshot`
 - `GET /api/v1/markets/{symbol}/candles?interval=1m&limit=500`
 - `GET /api/v1/markets/{symbol}/kpis`
-- `GET /api/v1/markets/{symbol}/forecast`
 - `GET /api/v1/system/status`
 - `GET /actuator/health`
 - `GET /actuator/prometheus`
@@ -110,7 +97,6 @@ STOMP:
 - `/topic/market/{symbol}/candle`
 - `/topic/market/{symbol}/trades`
 - `/topic/market/{symbol}/kpis`
-- `/topic/market/{symbol}/forecast`
 - `/topic/system/status`
 
 Every STOMP envelope includes `schemaVersion`, `type`, `version`, and
@@ -118,18 +104,6 @@ Every STOMP envelope includes `schemaVersion`, `type`, `version`, and
 `receivedAt` in the `data` field. The `version` field orders a topic, while
 `sourceSequence` preserves upstream order. System status uses its own
 telemetry contract.
-
-The forecast response has one of five states: `READY`, `DISABLED`,
-`INSUFFICIENT_DATA`, `STALE_DATA`, or `UNAVAILABLE`. `UNAVAILABLE` distinguishes
-an operational calculation failure from a known data-quality or configuration
-state. Disabling calculation does not hide state: REST and STOMP can carry a
-`DISABLED` snapshot.
-
-A `READY` response contains both 15- and 60-minute horizons in the same
-snapshot. `generatedAt` records calculation time and `validUntil` tells clients
-when the snapshot must no longer be treated as current. It is not a market or
-accuracy guarantee. Forecast events use the `FORECAST` type and the same
-versioned-envelope rules as the other market topics.
 
 ## Resilience
 
@@ -139,9 +113,6 @@ versioned-envelope rules as the other market topics.
 - deduplication by trade ID and candle key;
 - periodic REST reconciliation; missing candles repaired in history are
   republished to connected clients;
-- explicit forecast states and a naive-random-walk fallback when the EWMA
-  candidate does not improve mean absolute error in the chronological model-
-  selection segment;
 - explicit `CONNECTING`, `LIVE`, `DEMO`, `RECONNECTING`, `STALE`, and
   `OFFLINE` states;
 - Spring SimpleBroker for the single-instance MVP; multiple replicas require a

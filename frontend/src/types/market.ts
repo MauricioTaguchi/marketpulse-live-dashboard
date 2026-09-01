@@ -16,72 +16,6 @@ export type ConnectionState =
 export type HealthState = "HEALTHY" | "DEGRADED" | "DOWN";
 export type TradeSide = "BUY" | "SELL";
 
-export const FORECAST_HORIZONS = [15, 60] as const;
-export type ForecastHorizonMinutes = (typeof FORECAST_HORIZONS)[number];
-export type ForecastStatus = "READY" | "DISABLED" | "INSUFFICIENT_DATA" | "STALE_DATA" | "UNAVAILABLE";
-export type ForecastDirection = "UP" | "STABLE" | "DOWN";
-export type ForecastModel = "EWMA_LOG_RETURN" | "NAIVE_RANDOM_WALK" | "DEMO_SCENARIO";
-export type ForecastProbabilityBasis = "EMPIRICAL_RESIDUAL_FREQUENCY" | "DEMO_SCENARIO";
-
-export interface ForecastPredictionInterval {
-  confidenceLevelPercent: number;
-  lowerPrice: number;
-  upperPrice: number;
-  lowerReturnPercent: number;
-  upperReturnPercent: number;
-}
-
-export interface ForecastDirectionProbabilities {
-  stableThresholdPercent: number;
-  upProbabilityPercent: number;
-  stableProbabilityPercent: number;
-  downProbabilityPercent: number;
-  label: ForecastDirection;
-  probabilityBasis: ForecastProbabilityBasis;
-}
-
-export interface ForecastBacktest {
-  samples: number;
-  maePercent: number;
-  rmsePercent: number;
-  directionalAccuracyPercent: number;
-  intervalCoveragePercent: number;
-}
-
-export interface ForecastPoint {
-  horizonMinutes: ForecastHorizonMinutes;
-  targetTime: string;
-  selectedModel: ForecastModel;
-  projectedPrice: number;
-  projectedReturnPercent: number;
-  predictionInterval: ForecastPredictionInterval;
-  direction: ForecastDirectionProbabilities;
-  backtest: ForecastBacktest | null;
-}
-
-export interface ForecastDataQuality {
-  closedCandlesUsed: number;
-  consecutiveCandles: number;
-  coveragePercent: number;
-  latestCandleAgeSeconds: number;
-}
-
-export interface ForecastSnapshot {
-  schemaVersion: number;
-  provider: string;
-  symbol: MarketSymbol;
-  interval: "1m";
-  asOf: string | null;
-  referencePrice: number | null;
-  status: ForecastStatus;
-  forecasts: ForecastPoint[];
-  dataQuality: ForecastDataQuality;
-  generatedAt: string;
-  validUntil: string;
-  statusMessage: string;
-  disclaimer: string;
-}
-
 export interface Ticker {
   sequence: number;
   symbol: MarketSymbol;
@@ -200,7 +134,6 @@ export interface MarketSnapshot {
   trades: Trade[];
   watchlist: WatchlistItem[];
   kpis: AnalyticalKpis;
-  forecast: ForecastSnapshot | null;
   pipeline: PipelineSnapshot;
 }
 
@@ -210,7 +143,6 @@ export type LiveEventType =
   | "TRADE"
   | "WATCHLIST"
   | "KPI"
-  | "FORECAST"
   | "PIPELINE";
 
 export interface LiveEnvelope<T = unknown> {

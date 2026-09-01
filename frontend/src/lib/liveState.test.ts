@@ -4,7 +4,6 @@ import type { LiveEnvelope, PipelineSnapshot, Ticker, Trade } from "../types/mar
 import {
   applyLiveEnvelope,
   boundedAppend,
-  mergeForecastBootstrap,
   mergeQueuedEvents,
   preserveEphemeralBuffers,
   stateFromSnapshot,
@@ -182,44 +181,5 @@ describe("live state", () => {
     const live = withConnectionState(offline, "LIVE");
     expect(live.pipeline.stages.find((stage) => stage.id === "socket")?.state)
       .toBe("HEALTHY");
-  });
-
-  it("resolves REST and STOMP forecast races by generation time while advancing topic versions", () => {
-    const snapshot = createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12));
-    const initial = stateFromSnapshot({ ...snapshot, forecast: null });
-    const liveForecast = {
-      ...snapshot.forecast!,
-      provider: "BINANCE",
-      generatedAt: "2026-08-31T12:00:05Z",
-    };
-
-    const live = applyLiveEnvelope(initial, {
-      sequence: 1,
-      eventType: "FORECAST",
-      symbol: "BTCUSDT",
-      emittedAt: liveForecast.generatedAt,
-      payload: liveForecast,
-    });
-    expect(live.forecast).toBe(liveForecast);
-    expect(live.versions.FORECAST).toBe(1);
-
-    const lateRest = { ...snapshot.forecast!, generatedAt: "2026-08-31T12:00:01Z" };
-    expect(mergeForecastBootstrap(live, lateRest)).toBe(live);
-
-    const newerRest = { ...snapshot.forecast!, generatedAt: "2026-08-31T12:00:10Z" };
-    const afterRest = mergeForecastBootstrap(live, newerRest);
-    expect(afterRest.forecast).toBe(newerRest);
-    expect(afterRest.versions.FORECAST).toBe(1);
-
-    const olderStomp = { ...snapshot.forecast!, generatedAt: "2026-08-31T12:00:06Z" };
-    const afterOlderStomp = applyLiveEnvelope(afterRest, {
-      sequence: 2,
-      eventType: "FORECAST",
-      symbol: "BTCUSDT",
-      emittedAt: "2026-08-31T12:00:06Z",
-      payload: olderStomp,
-    });
-    expect(afterOlderStomp.forecast).toBe(newerRest);
-    expect(afterOlderStomp.versions.FORECAST).toBe(2);
   });
 });

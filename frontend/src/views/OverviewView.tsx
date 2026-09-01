@@ -1,7 +1,6 @@
 import { lazy, memo, Suspense, useMemo } from "react";
 import { DashboardFooter } from "../components/DashboardFooter";
 import { AnalyticalKpisPanel } from "../components/AnalyticalKpisPanel";
-import { ForecastPanel } from "../components/ForecastPanel";
 import { MetricStrip, type MetricItem } from "../components/MetricStrip";
 import { Panel } from "../components/Panel";
 import { PipelineFlow } from "../components/PipelineFlow";
@@ -31,7 +30,6 @@ export const OverviewView = memo(function OverviewView({ state, symbol, interval
   return (
     <>
       <MetricStrip items={metrics} />
-      <ForecastPanel forecast={state.forecast} symbol={symbol} connection={state.connection} />
       <div className="overview-grid">
         <Suspense fallback={<Panel title={`${symbol} · 1 min candles`} className="market-chart-panel"><div className="chart-loading" role="status">Loading chart…</div></Panel>}>
           <MarketChart candles={state.candles} symbol={symbol} interval={interval} theme={theme} onIntervalChange={onIntervalChange} />

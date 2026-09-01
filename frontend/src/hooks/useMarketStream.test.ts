@@ -10,7 +10,6 @@ const liveMocks = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
   fetchSnapshot: vi.fn(),
-  fetchForecast: vi.fn(),
 }));
 
 vi.mock("../services/liveClient", () => ({
@@ -23,7 +22,6 @@ vi.mock("../services/liveClient", () => ({
 
 vi.mock("../services/api", () => ({
   fetchInitialSnapshot: liveMocks.fetchSnapshot,
-  fetchForecastSnapshot: liveMocks.fetchForecast,
 }));
 
 import { useMarketStream } from "./useMarketStream";
@@ -60,11 +58,6 @@ describe("useMarketStream", () => {
     liveMocks.disconnect.mockClear();
     liveMocks.fetchSnapshot.mockReset();
     liveMocks.fetchSnapshot.mockResolvedValue(remoteSnapshot());
-    liveMocks.fetchForecast.mockReset();
-    liveMocks.fetchForecast.mockResolvedValue({
-      ...createDemoSnapshot("BTCUSDT", "1m", NOW).forecast!,
-      provider: "BINANCE",
-    });
   });
 
   afterEach(() => {
@@ -216,22 +209,6 @@ describe("useMarketStream", () => {
     expect(result.current.connection).toBe("LIVE");
     expect(result.current.dataMode).toBe("LIVE");
     expect(liveMocks.connect).toHaveBeenCalledTimes(1);
-    expect(liveMocks.disconnect).not.toHaveBeenCalled();
-
-    unmount();
-  });
-
-  it("keeps the market stream live when the optional forecast bootstrap fails", async () => {
-    liveMocks.fetchForecast.mockRejectedValueOnce(new Error("forecast disabled"));
-    const { result, unmount } = renderHook(() => useMarketStream("BTCUSDT", "1m"));
-
-    await act(async () => {
-      liveMocks.handlers?.onSubscribed();
-      await Promise.resolve();
-    });
-
-    expect(result.current.connection).toBe("LIVE");
-    expect(result.current.dataMode).toBe("LIVE");
     expect(liveMocks.disconnect).not.toHaveBeenCalled();
 
     unmount();

@@ -1,7 +1,6 @@
 package com.mauricio.marketpulse.realtime;
 
 import com.mauricio.marketpulse.marketdata.domain.CandleEvent;
-import com.mauricio.marketpulse.marketdata.domain.ForecastSnapshot;
 import com.mauricio.marketpulse.marketdata.domain.KpiSnapshot;
 import com.mauricio.marketpulse.marketdata.domain.MarketSnapshot;
 import com.mauricio.marketpulse.marketdata.domain.TradeEvent;
@@ -55,11 +54,6 @@ public class RealtimePublisher {
     public void publishKpi(KpiSnapshot kpi) {
         long version = nextVersion(kpi.symbol(), "KPI");
         send(kpi.symbol(), "kpis", "KPI", version, kpi);
-    }
-
-    public void publishForecast(ForecastSnapshot forecast) {
-        long version = nextVersion(forecast.symbol(), "FORECAST");
-        send(forecast.symbol(), "forecast", "FORECAST", version, forecast);
     }
 
     public void publishSystem(SystemStatusSnapshot status) {

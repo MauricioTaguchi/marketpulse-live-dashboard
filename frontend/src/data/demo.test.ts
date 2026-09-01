@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Candle, LiveEnvelope } from "../types/market";
-import { createDemoSnapshot, startDemoStream } from "./demo";
+import { startDemoStream } from "./demo";
 
 describe("demo stream", () => {
   afterEach(() => {
@@ -30,25 +30,5 @@ describe("demo stream", () => {
       closed: false,
     });
     expect(candles[1]?.sequence).toBeGreaterThan(candles[0]?.sequence ?? 0);
-  });
-
-  it("creates deterministic bounded forecasts for both supported horizons", () => {
-    const snapshot = createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12));
-    expect(snapshot.forecast?.status).toBe("READY");
-    expect(snapshot.forecast?.forecasts.map((point) => point.horizonMinutes)).toEqual([15, 60]);
-
-    for (const point of snapshot.forecast?.forecasts ?? []) {
-      expect(point.selectedModel).toBe("DEMO_SCENARIO");
-      expect(point.direction.probabilityBasis).toBe("DEMO_SCENARIO");
-      expect(point.backtest).toBeNull();
-      expect(point.predictionInterval.confidenceLevelPercent).toBe(80);
-      expect(point.predictionInterval.lowerPrice).toBeLessThanOrEqual(point.projectedPrice);
-      expect(point.predictionInterval.upperPrice).toBeGreaterThanOrEqual(point.projectedPrice);
-      expect(
-        point.direction.upProbabilityPercent
-          + point.direction.stableProbabilityPercent
-          + point.direction.downProbabilityPercent,
-      ).toBeCloseTo(100, 5);
-    }
   });
 });
