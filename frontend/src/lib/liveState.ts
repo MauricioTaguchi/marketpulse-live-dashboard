@@ -46,6 +46,7 @@ export function stateFromSnapshot(snapshot: MarketSnapshot): LiveDashboardState 
       TRADE: snapshot.trades.reduce((max, trade) => Math.max(max, trade.sequence), 0),
       WATCHLIST: snapshot.sequence,
       KPI: snapshot.kpis.sequence,
+      FORECAST: 0,
       PIPELINE: snapshot.pipeline.sequence,
     },
     watchlistVersions: {},
@@ -108,7 +109,22 @@ export function preserveEphemeralBuffers(
     .sort((left, right) => new Date(left.time).getTime() - new Date(right.time).getTime())
     .slice(-runtimeConfig.pipelineHistoryLimit);
 
-  return { ...next, trades, pipeline: { ...next.pipeline, history } };
+  return {
+    ...next,
+    trades,
+    forecast: next.forecast ?? previous.forecast,
+    pipeline: { ...next.pipeline, history },
+  };
+}
+
+export function mergeForecastBootstrap(
+  state: LiveDashboardState,
+  forecast: NonNullable<LiveDashboardState["forecast"]>,
+): LiveDashboardState {
+  if (forecast.symbol !== state.ticker.symbol) return state;
+  const currentGeneratedAt = state.forecast ? Date.parse(state.forecast.generatedAt) : Number.NEGATIVE_INFINITY;
+  if (Date.parse(forecast.generatedAt) <= currentGeneratedAt) return state;
+  return { ...state, forecast };
 }
 
 export function applyLiveEnvelope(
@@ -141,6 +157,18 @@ export function applyLiveEnvelope(
     };
   }
   if (envelope.symbol && envelope.symbol !== state.ticker.symbol) return state;
+  if (envelope.eventType === "FORECAST") {
+    if (envelope.sequence <= state.versions.FORECAST) return state;
+    const incoming = envelope.payload as LiveDashboardState["forecast"];
+    const currentGeneratedAt = state.forecast ? Date.parse(state.forecast.generatedAt) : Number.NEGATIVE_INFINITY;
+    const incomingGeneratedAt = incoming ? Date.parse(incoming.generatedAt) : Number.NEGATIVE_INFINITY;
+    return {
+      ...state,
+      sequence: Math.max(state.sequence, envelope.sequence),
+      forecast: incomingGeneratedAt > currentGeneratedAt ? incoming : state.forecast,
+      versions: { ...state.versions, FORECAST: envelope.sequence },
+    };
+  }
   if (envelope.sequence <= state.versions[envelope.eventType]) return state;
 
   const advancesMarketTime = ["TICKER", "CANDLE", "TRADE", "WATCHLIST"].includes(

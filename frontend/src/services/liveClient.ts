@@ -1,6 +1,6 @@
 import { Client, ReconnectionTimeMode, type IMessage, type StompSubscription } from "@stomp/stompjs";
 import { runtimeConfig, topics } from "../config";
-import { candleFromApi, kpisFromApi, pipelineFromApi, tickerFromApi } from "./api";
+import { candleFromApi, forecastFromApi, kpisFromApi, pipelineFromApi, tickerFromApi } from "./api";
 import {
   MARKET_SYMBOLS,
   type ChartInterval,
@@ -110,6 +110,17 @@ function normalizeMessage(
         emittedAt,
         payload: kpisFromApi(data, numberValue(data.return24hPercent), new Date(emittedAt).getTime(), version),
       };
+    case "FORECAST": {
+      const forecast = forecastFromApi(data, symbol);
+      if (!forecast) return null;
+      return {
+        sequence: version,
+        eventType: "FORECAST",
+        symbol,
+        emittedAt,
+        payload: forecast,
+      };
+    }
     case "SYSTEM_STATUS":
       return {
         sequence: version || Math.round(new Date(emittedAt).getTime() / 1_000),
@@ -164,6 +175,7 @@ export function connectLiveClient(
       client.subscribe(topics.candle(symbol), consume),
       client.subscribe(topics.trades(symbol), consume),
       client.subscribe(topics.kpis(symbol), consume),
+      client.subscribe(topics.forecast(symbol), consume),
       client.subscribe(topics.systemStatus, consume, { receipt: readyReceipt }),
     ];
     handlers.onState("LIVE");

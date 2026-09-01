@@ -2,6 +2,7 @@ package com.mauricio.marketpulse.api;
 
 import com.mauricio.marketpulse.config.MarketPulseProperties;
 import com.mauricio.marketpulse.marketdata.application.KpiService;
+import com.mauricio.marketpulse.marketdata.application.ForecastService;
 import com.mauricio.marketpulse.marketdata.application.MarketDataSource;
 import com.mauricio.marketpulse.persistence.CandleRepository;
 import com.mauricio.marketpulse.persistence.HotStateStore;
@@ -28,6 +29,8 @@ class MarketControllerTest {
     private CandleRepository candleRepository;
     @Mock
     private KpiService kpiService;
+    @Mock
+    private ForecastService forecastService;
 
     private MarketController controller;
 
@@ -41,7 +44,8 @@ class MarketControllerTest {
                 dataSource,
                 hotStateStore,
                 candleRepository,
-                kpiService
+                kpiService,
+                forecastService
         );
     }
 
@@ -55,5 +59,12 @@ class MarketControllerTest {
         controller.candles("btcusdt", "1m", 25);
 
         verify(candleRepository).findLatest("DEMO", "BTCUSDT", "1m", 25);
+    }
+
+    @Test
+    void computesForecastOnlyForTheActiveProvider() {
+        controller.forecast("btcusdt");
+
+        verify(forecastService).current("DEMO", "BTCUSDT");
     }
 }

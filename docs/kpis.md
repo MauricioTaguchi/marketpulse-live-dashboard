@@ -1,8 +1,8 @@
 # KPI definitions
 
-KPIs are grouped into **market context**, **analytical diagnostics**, and
-**pipeline reliability**. No metric is presented as a buy or sell
-recommendation.
+KPIs are grouped into **market context**, **analytical diagnostics**,
+**experimental forecast diagnostics**, and **pipeline reliability**. No metric
+is presented as a buy or sell recommendation.
 
 ## Market context
 
@@ -71,6 +71,64 @@ The result ranges from -100% to +100% and is unavailable when `B+S=0`. It
 must always be accompanied by the `B+S` notional and trade count. This metric
 describes the aggressor side of executed trades, not the order book or
 causality.
+
+## Experimental forecast diagnostics
+
+The 15- and 60-minute projections are statistical diagnostics, not trading
+signals. They use consecutive closed one-minute candles and are reported only
+when the configured history and freshness checks pass. Full methodology and
+configuration are documented in [forecasting.md](forecasting.md).
+
+### Point forecast and interval
+
+The candidate model applies exponentially weighted estimation to one-minute
+log returns. Walk-forward origins are split chronologically into initial model
+selection, intermediate calibration, and a later final holdout. The first
+segment compares EWMA with a naive random walk whose raw point forecast is the
+latest observed close. EWMA is selected only when it reduces mean absolute
+error; otherwise, the response names `NAIVE_RANDOM_WALK` as its fallback model.
+
+Calibration residuals provide `q50` for the point adjustment and `q10`/`q90`
+for a nominal empirical 80% interval. The final holdout evaluates the calibrated
+point (`raw + q50`) and interval (`raw + q10` through `raw + q90`). After those
+metrics are fixed, the current forecast recalibrates on all eligible historical
+walk-forward residuals, including the former holdout observations. `80%`
+describes a calibration target, not a guarantee that the future price will
+remain inside the range.
+
+### Direction probabilities
+
+The direction classes use a minimum move around the latest close:
+
+- 15 minutes: `UP` above +0.10%, `DOWN` below -0.10%, otherwise `STABLE`;
+- 60 minutes: `UP` above +0.20%, `DOWN` below -0.20%, otherwise `STABLE`.
+
+Each historical residual is added to the current raw forecast to form a
+scenario, which is classified with the applicable band. Laplace smoothing adds
+one count to each class before normalization, and the highest-probability class
+becomes the label. The probabilities sum to 100%, subject to display rounding.
+They are conditional scenarios around the current raw estimate, not calibrated
+odds for all future market conditions.
+
+### Walk-forward metrics
+
+For each origin $i$ in the final chronological holdout, only earlier selection
+and calibration observations are used. If $A_i$ is the later observed close and
+$F_i$ is the calibrated point forecast:
+
+\[
+MAE\%=\frac{100}{n}\sum_{i=1}^{n}\left|\frac{F_i-A_i}{A_i}\right|
+\]
+
+\[
+RMSE\%=100\sqrt{\frac{1}{n}\sum_{i=1}^{n}\left(\frac{F_i-A_i}{A_i}\right)^2}
+\]
+
+Directional accuracy is the percentage of origins for which the
+highest-probability label and observed direction class match. Interval coverage
+is the percentage of observed closes between the calibrated `q10` and `q90`
+bounds. Every metric is accompanied by its holdout sample count; a small sample
+must not be treated as strong evidence.
 
 ## Pipeline health
 
@@ -146,4 +204,3 @@ The project does not establish definitive green, yellow, and red thresholds
 without an observed baseline. As an initial operating rule, a ticker or candle
 is marked stale after exceeding three times its expected cadence. Trades rely
 on connection state and heartbeat because they have no fixed periodicity.
-

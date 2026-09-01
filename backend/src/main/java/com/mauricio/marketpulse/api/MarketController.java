@@ -2,8 +2,10 @@ package com.mauricio.marketpulse.api;
 
 import com.mauricio.marketpulse.config.MarketPulseProperties;
 import com.mauricio.marketpulse.marketdata.application.KpiService;
+import com.mauricio.marketpulse.marketdata.application.ForecastService;
 import com.mauricio.marketpulse.marketdata.application.MarketDataSource;
 import com.mauricio.marketpulse.marketdata.domain.CandleEvent;
+import com.mauricio.marketpulse.marketdata.domain.ForecastSnapshot;
 import com.mauricio.marketpulse.marketdata.domain.KpiSnapshot;
 import com.mauricio.marketpulse.marketdata.domain.MarketDescriptor;
 import com.mauricio.marketpulse.marketdata.domain.MarketSnapshot;
@@ -31,6 +33,7 @@ public class MarketController {
     private final HotStateStore hotStateStore;
     private final CandleRepository candleRepository;
     private final KpiService kpiService;
+    private final ForecastService forecastService;
     private final Set<String> allowedSymbols;
 
     public MarketController(
@@ -38,13 +41,15 @@ public class MarketController {
             MarketDataSource dataSource,
             HotStateStore hotStateStore,
             CandleRepository candleRepository,
-            KpiService kpiService
+            KpiService kpiService,
+            ForecastService forecastService
     ) {
         this.properties = properties;
         this.dataSource = dataSource;
         this.hotStateStore = hotStateStore;
         this.candleRepository = candleRepository;
         this.kpiService = kpiService;
+        this.forecastService = forecastService;
         this.allowedSymbols = properties.getSymbols().stream()
                 .map(String::toUpperCase)
                 .collect(Collectors.toUnmodifiableSet());
@@ -106,6 +111,12 @@ public class MarketController {
         return kpiService.current(snapshot.provider(), normalized)
                 .orElseThrow(() -> new MarketDataUnavailableException(
                         "KPIs are not available for " + normalized));
+    }
+
+    @GetMapping("/{symbol}/forecast")
+    public ForecastSnapshot forecast(@PathVariable String symbol) {
+        String normalized = requireSymbol(symbol);
+        return forecastService.current(dataSource.name(), normalized);
     }
 
     private String requireSymbol(String symbol) {

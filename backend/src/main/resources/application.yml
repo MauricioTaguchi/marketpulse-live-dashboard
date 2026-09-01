@@ -62,6 +62,12 @@ marketpulse:
   cache:
     snapshot-ttl: 30s
     candle-ttl: 5m
+  forecast:
+    enabled: ${FORECAST_ENABLED:true}
+    history-limit: ${FORECAST_HISTORY_LIMIT:500}
+    minimum-history: ${FORECAST_MINIMUM_HISTORY:180}
+    refresh-interval: ${FORECAST_REFRESH_INTERVAL:15s}
+    max-data-age: ${FORECAST_MAX_DATA_AGE:3m}
 
 logging:
   level:

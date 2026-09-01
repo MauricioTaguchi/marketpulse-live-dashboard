@@ -1,10 +1,12 @@
 package com.mauricio.marketpulse.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -31,6 +33,9 @@ public class MarketPulseProperties {
 
     @Valid
     private Cache cache = new Cache();
+
+    @Valid
+    private Forecast forecast = new Forecast();
 
     public List<String> getSymbols() {
         return symbols;
@@ -70,6 +75,14 @@ public class MarketPulseProperties {
 
     public void setCache(Cache cache) {
         this.cache = cache;
+    }
+
+    public Forecast getForecast() {
+        return forecast;
+    }
+
+    public void setForecast(Forecast forecast) {
+        this.forecast = forecast;
     }
 
     public static class Binance {
@@ -153,6 +166,79 @@ public class MarketPulseProperties {
 
         public void setCandleTtl(Duration candleTtl) {
             this.candleTtl = candleTtl;
+        }
+    }
+
+    public static class Forecast {
+        private boolean enabled = true;
+
+        @Min(180)
+        @Max(1000)
+        private int historyLimit = 500;
+
+        @Min(180)
+        @Max(1000)
+        private int minimumHistory = 180;
+
+        @NotNull
+        private Duration refreshInterval = Duration.ofSeconds(15);
+
+        @NotNull
+        private Duration maxDataAge = Duration.ofMinutes(3);
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public int getHistoryLimit() {
+            return historyLimit;
+        }
+
+        public void setHistoryLimit(int historyLimit) {
+            this.historyLimit = historyLimit;
+        }
+
+        public int getMinimumHistory() {
+            return minimumHistory;
+        }
+
+        public void setMinimumHistory(int minimumHistory) {
+            this.minimumHistory = minimumHistory;
+        }
+
+        public Duration getRefreshInterval() {
+            return refreshInterval;
+        }
+
+        public void setRefreshInterval(Duration refreshInterval) {
+            this.refreshInterval = refreshInterval;
+        }
+
+        public Duration getMaxDataAge() {
+            return maxDataAge;
+        }
+
+        public void setMaxDataAge(Duration maxDataAge) {
+            this.maxDataAge = maxDataAge;
+        }
+
+        @AssertTrue(message = "forecast history-limit must be greater than or equal to minimum-history")
+        public boolean isHistoryWindowValid() {
+            return historyLimit >= minimumHistory;
+        }
+
+        @AssertTrue(message = "forecast refresh-interval must be positive")
+        public boolean isRefreshIntervalValid() {
+            return refreshInterval != null && !refreshInterval.isZero() && !refreshInterval.isNegative();
+        }
+
+        @AssertTrue(message = "forecast max-data-age must be positive")
+        public boolean isMaxDataAgeValid() {
+            return maxDataAge != null && !maxDataAge.isZero() && !maxDataAge.isNegative();
         }
     }
 }

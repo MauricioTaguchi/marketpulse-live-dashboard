@@ -13,7 +13,8 @@ import java.util.stream.Collectors;
 @Component
 public class StompSubscriptionGuard implements ChannelInterceptor {
 
-    private static final Set<String> MARKET_SUFFIXES = Set.of("snapshot", "candle", "trades", "kpis");
+    private static final Set<String> MARKET_SUFFIXES = Set.of(
+            "snapshot", "candle", "trades", "kpis", "forecast");
     private final Set<String> allowedSymbols;
 
     public StompSubscriptionGuard(MarketPulseProperties properties) {

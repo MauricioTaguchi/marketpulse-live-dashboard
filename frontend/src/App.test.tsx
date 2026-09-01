@@ -26,6 +26,8 @@ describe("MarketPulse", () => {
     const user = userEvent.setup();
     render(<App />);
     expect(screen.getByRole("heading", { name: "Market now" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Price forecast · Experimental" })).toBeInTheDocument();
+    expect(screen.getByRole("note", { name: "Forecast disclaimer" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Analytical KPIs" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "5m" })).toBeDisabled();
 
