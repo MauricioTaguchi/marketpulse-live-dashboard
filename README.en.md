@@ -118,7 +118,25 @@ $env:SPRING_PROFILES_ACTIVE = "demo"
 docker compose up --build -d
 ```
 
-Demo-mode values are simulated and do not represent market quotes.
+Demo-mode values are simulated. For a short replay without installing the application, open the [12-minute portfolio simulation](https://mauriciotaguchi.com.br/demos/marketpulse/?lang=en).
+
+### Choosing the data source
+
+The strip above the metrics shows which data you are viewing. The server's
+`live` profile supplies public Binance Spot prices, while its `demo` profile
+streams simulated values. Both use WebSocket. Prices and 24-hour quote volume
+use USDT.
+
+Choose **Use local demo** to stop server updates in this tab and run the
+browser simulator. Choose **Connect to server** to request a fresh snapshot
+from the configured server. These controls leave the server profile unchanged.
+A build with `VITE_FORCE_DEMO=true` always stays local.
+
+If the initial connection or snapshot fails, the browser labels its simulated
+fallback and retries automatically. During a socket interruption after a
+successful load, treat the displayed prices as last known values until the
+stream resumes. A reconnection that changes provider drops previous trades,
+telemetry history and forecasts before displaying the new source.
 
 ### Forecast configuration
 

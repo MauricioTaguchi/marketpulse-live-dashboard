@@ -7,7 +7,7 @@ export const WatchlistTable = memo(function WatchlistTable({ rows, selected, onS
   return (
     <div className="table-scroll">
       <table className="data-table watchlist-table">
-        <thead><tr><th>Pair</th><th>Price (USD)</th><th>24h change</th></tr></thead>
+        <thead><tr><th>Pair</th><th>Price (USDT)</th><th>24h change</th></tr></thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.symbol} className={row.symbol === selected ? "is-selected" : ""}>

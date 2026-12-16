@@ -30,8 +30,8 @@ export const AnalyticalKpisPanel = memo(function AnalyticalKpisPanel({
           </dd>
         </div>
         <div>
-          <dt title="Volume-weighted average trade price over the window">VWAP · 5m</dt>
-          <dd>{kpis.vwap5m === null ? "—" : `$${formatPrice(kpis.vwap5m, symbol)}`}</dd>
+          <dt title="Volume-weighted average trade price over the window">VWAP · 5m (USDT)</dt>
+          <dd>{kpis.vwap5m === null ? "—" : formatPrice(kpis.vwap5m, symbol)}</dd>
         </div>
         <div>
           <dt title="Number of valid trades in the rolling window">Trades · 5m</dt>

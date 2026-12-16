@@ -2,9 +2,10 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemoSnapshot } from "./data/demo";
+import type { LiveDashboardState } from "./types/market";
 import { stateFromSnapshot } from "./lib/liveState";
 
-const demoState = {
+const demoState: LiveDashboardState = {
   ...stateFromSnapshot(createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12))),
   connection: "DEMO" as const,
   dataMode: "DEMO" as const,
@@ -18,6 +19,7 @@ import App from "./App";
 
 describe("MarketPulse", () => {
   beforeEach(() => {
+    demoState.connection = "DEMO";
     window.localStorage.clear();
     document.documentElement.dataset.theme = "dark";
   });
@@ -45,5 +47,19 @@ describe("MarketPulse", () => {
 
     await user.click(screen.getByRole("button", { name: "Switch to light theme" }));
     expect(document.documentElement).toHaveAttribute("data-theme", "light");
+  });
+
+  it("clearly labels a connected demo server and allows switching to local simulation", async () => {
+    demoState.connection = "LIVE";
+    const user = userEvent.setup();
+    render(<App />);
+    expect(screen.getByText("Server demo")).toBeInTheDocument();
+    expect(screen.getByText("24h volume (USDT)")).toBeInTheDocument();
+    expect(screen.queryByText("Price (USD)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Live")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use local demo" }));
+    expect(screen.getByText("Local simulator")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Connect to server" }));
+    expect(screen.getByText("Server demo")).toBeInTheDocument();
   });
 });

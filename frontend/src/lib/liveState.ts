@@ -86,7 +86,7 @@ export function preserveEphemeralBuffers(
   previous: LiveDashboardState,
   next: LiveDashboardState,
 ): LiveDashboardState {
-  if (previous.ticker.symbol !== next.ticker.symbol) return next;
+  if (previous.ticker.symbol !== next.ticker.symbol || previous.provider !== next.provider) return next;
 
   const seenTrades = new Set<string>();
   const trades = [...next.trades, ...previous.trades]
@@ -121,7 +121,7 @@ export function mergeForecastBootstrap(
   state: LiveDashboardState,
   forecast: NonNullable<LiveDashboardState["forecast"]>,
 ): LiveDashboardState {
-  if (forecast.symbol !== state.ticker.symbol) return state;
+  if (forecast.symbol !== state.ticker.symbol || forecast.provider !== state.provider) return state;
   const currentGeneratedAt = state.forecast ? Date.parse(state.forecast.generatedAt) : Number.NEGATIVE_INFINITY;
   if (Date.parse(forecast.generatedAt) <= currentGeneratedAt) return state;
   return { ...state, forecast };
@@ -131,6 +131,7 @@ export function applyLiveEnvelope(
   state: LiveDashboardState,
   envelope: LiveEnvelope,
 ): LiveDashboardState {
+  if (envelope.provider && envelope.provider !== state.provider) return state;
   if (envelope.eventType === "WATCHLIST") {
     const ticker = envelope.payload as Ticker;
     const symbol = envelope.symbol ?? ticker.symbol;
@@ -160,6 +161,7 @@ export function applyLiveEnvelope(
   if (envelope.eventType === "FORECAST") {
     if (envelope.sequence <= state.versions.FORECAST) return state;
     const incoming = envelope.payload as LiveDashboardState["forecast"];
+    if (incoming && incoming.provider !== state.provider) return state;
     const currentGeneratedAt = state.forecast ? Date.parse(state.forecast.generatedAt) : Number.NEGATIVE_INFINITY;
     const incomingGeneratedAt = incoming ? Date.parse(incoming.generatedAt) : Number.NEGATIVE_INFINITY;
     return {

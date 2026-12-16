@@ -52,13 +52,14 @@ function normalizeMessage(
   } catch {
     return null;
   }
-  if (numberValue(raw.schemaVersion, -1) !== 1) return null;
+  if (!raw || numberValue(raw.schemaVersion, -1) !== 1) return null;
 
   const emittedAt = stringValue(raw.emittedAt, new Date().toISOString());
   const version = numberValue(raw.version);
   const data = asRecord(raw.data);
   const symbol = (stringValue(raw.symbol, selectedSymbol).toUpperCase() || selectedSymbol) as MarketSymbol;
 
+  const provider = stringValue(data.provider, "").toUpperCase() || undefined;
   switch (raw.type) {
     case "MARKET_SNAPSHOT": {
       const ticker = tickerFromApi({ ...data, version } as never, symbol);
@@ -66,6 +67,7 @@ function normalizeMessage(
         return {
           sequence: version,
           eventType: "WATCHLIST",
+          provider,
           symbol,
           emittedAt,
           payload: ticker,
@@ -74,6 +76,7 @@ function normalizeMessage(
       return {
         sequence: version,
         eventType: "TICKER",
+        provider,
         symbol,
         emittedAt,
         payload: ticker,
@@ -84,6 +87,7 @@ function normalizeMessage(
       return {
         sequence: version,
         eventType: "CANDLE",
+        provider,
         symbol,
         emittedAt,
         payload: candleFromApi(data as never, symbol, interval, version),
@@ -100,12 +104,13 @@ function normalizeMessage(
         quantity: numberValue(data.quantity ?? data.baseQuantity),
         side,
       };
-      return { sequence: version, eventType: "TRADE", symbol, emittedAt, payload: trade };
+      return { sequence: version, eventType: "TRADE", provider, symbol, emittedAt, payload: trade };
     }
     case "KPI":
       return {
         sequence: version,
         eventType: "KPI",
+        provider,
         symbol,
         emittedAt,
         payload: kpisFromApi(data, numberValue(data.return24hPercent), new Date(emittedAt).getTime(), version),
@@ -116,6 +121,7 @@ function normalizeMessage(
       return {
         sequence: version,
         eventType: "FORECAST",
+        provider,
         symbol,
         emittedAt,
         payload: forecast,
@@ -125,6 +131,7 @@ function normalizeMessage(
       return {
         sequence: version || Math.round(new Date(emittedAt).getTime() / 1_000),
         eventType: "PIPELINE",
+        provider,
         emittedAt,
         payload: pipelineFromApi(data, new Date(emittedAt).getTime(), version),
       };
@@ -157,19 +164,31 @@ export function connectLiveClient(
     debug: () => undefined,
   });
 
-  const consume = (message: IMessage) => {
-    const event = normalizeMessage(message, symbol, interval);
-    if (event) handlers.onEvent(event);
-  };
+  let session = 0;
 
   client.beforeConnect = () => {
     handlers.onState(connectedOnce ? "RECONNECTING" : "CONNECTING");
   };
   client.onConnect = () => {
     connectedOnce = true;
-    subscriptions.forEach((subscription) => subscription.unsubscribe());
-    const readyReceipt = `marketpulse-ready-${Date.now()}`;
-    client.watchForReceipt(readyReceipt, handlers.onSubscribed);
+    // Spring's simple broker may not send a STOMP RECEIPT. The first valid
+    // frame also confirms delivery. Queue it before starting the REST bootstrap.
+    const currentSession = ++session;
+    let ready = false;
+    const confirm = () => {
+      if (currentSession !== session || ready) return;
+      ready = true;
+      handlers.onSubscribed();
+    };
+    const consume = (message: IMessage) => {
+      if (currentSession !== session) return;
+      const event = normalizeMessage(message, symbol, interval);
+      if (!event) return;
+      handlers.onEvent(event);
+      confirm();
+    };
+    const readyReceipt = `marketpulse-ready-${currentSession}`;
+    client.watchForReceipt(readyReceipt, confirm);
     subscriptions = [
       ...MARKET_SYMBOLS.map((marketSymbol) => client.subscribe(topics.snapshot(marketSymbol), consume)),
       client.subscribe(topics.candle(symbol), consume),
@@ -180,12 +199,17 @@ export function connectLiveClient(
     ];
     handlers.onState("LIVE");
   };
-  client.onWebSocketClose = () => handlers.onState(connectedOnce ? "RECONNECTING" : "OFFLINE");
+  client.onWebSocketClose = () => {
+    session += 1;
+    subscriptions = [];
+    handlers.onState(connectedOnce ? "RECONNECTING" : "OFFLINE");
+  };
   client.onStompError = () => handlers.onState("RECONNECTING");
   client.onWebSocketError = () => handlers.onState(connectedOnce ? "RECONNECTING" : "OFFLINE");
   client.activate();
 
   return () => {
+    session += 1;
     subscriptions.forEach((subscription) => subscription.unsubscribe());
     subscriptions = [];
     void client.deactivate();

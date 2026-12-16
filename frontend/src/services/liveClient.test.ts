@@ -159,4 +159,38 @@ describe("live client", () => {
     disconnect();
     expect(stomp.client.deactivate).toHaveBeenCalledOnce();
   });
+
+  it("starts exactly once without a receipt and ignores callbacks from old sessions", () => {
+    const onSubscribed = vi.fn();
+    const onEvent = vi.fn();
+    const disconnect = connectLiveClient("BTCUSDT", "1m", {
+      onEvent, onState: vi.fn(), onSubscribed,
+    });
+    stomp.client.onConnect?.();
+    const consume = stomp.callbacks.get("/topic/system/status")!;
+    const receipt = stomp.receiptCallback!;
+    consume({ body: "null" });
+    consume({ body: "malformed" });
+    expect(onSubscribed).not.toHaveBeenCalled();
+
+    const status = { body: JSON.stringify({
+      schemaVersion: 1, type: "SYSTEM_STATUS", version: 1, data: { provider: "DEMO" },
+    }) };
+    consume(status);
+    expect(onSubscribed).toHaveBeenCalledOnce();
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ provider: "DEMO" }));
+    expect(onEvent.mock.invocationCallOrder[0]).toBeLessThan(onSubscribed.mock.invocationCallOrder[0]);
+    receipt();
+    expect(onSubscribed).toHaveBeenCalledOnce();
+
+    stomp.client.onWebSocketClose?.();
+    stomp.client.onConnect?.();
+    consume(status);
+    expect(onEvent).toHaveBeenCalledOnce();
+    stomp.callbacks.get("/topic/system/status")!(status);
+    expect(onSubscribed).toHaveBeenCalledTimes(2);
+    disconnect();
+    stomp.callbacks.get("/topic/system/status")!(status);
+    expect(onEvent).toHaveBeenCalledTimes(2);
+  });
 });

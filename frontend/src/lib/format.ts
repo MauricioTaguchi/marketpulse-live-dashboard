@@ -26,11 +26,11 @@ export function formatPrice(value: number, symbol: MarketSymbol): string {
   return priceFormatter(decimals).format(value);
 }
 
-export function formatCompactCurrency(value: number): string {
+export function formatCompactAmount(value: number): string {
   const abs = Math.abs(value);
-  if (abs >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(1)}B`;
-  if (abs >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
-  return `$${priceFormatter(2).format(value)}`;
+  if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  return priceFormatter(2).format(value);
 }
 
 export function formatPercent(value: number): string {

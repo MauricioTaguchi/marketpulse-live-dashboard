@@ -26,7 +26,12 @@ function seedState(symbol: MarketSymbol, interval: ChartInterval): LiveDashboard
   }, "CONNECTING");
 }
 
-export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): LiveDashboardState {
+export function useMarketStream(
+  symbol: MarketSymbol,
+  interval: ChartInterval,
+  localOnly = false,
+): LiveDashboardState {
+  const forceDemo = localOnly || runtimeConfig.forceDemo;
   const [state, setState] = useState<LiveDashboardState>(() => seedState(symbol, interval));
   const queueRef = useRef<LiveEnvelope[]>([]);
   const snapshotReadyRef = useRef(false);
@@ -57,7 +62,8 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
       if (queue.length > runtimeConfig.liveQueueLimit) {
         queue.splice(0, queue.length - runtimeConfig.liveQueueLimit);
       }
-      if (["TICKER", "CANDLE", "TRADE"].includes(event.eventType)) {
+      if (["TICKER", "CANDLE", "TRADE"].includes(event.eventType)
+        && (!event.provider || event.provider === stateRef.current.provider)) {
         lastMessageAtRef.current = Date.now();
         if (!usingDemo && snapshotReadyRef.current) {
           setState((current) =>
@@ -78,7 +84,7 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
     }
 
     function scheduleRecovery() {
-      if (!active || !usingDemo || runtimeConfig.forceDemo) return;
+      if (!active || !usingDemo || forceDemo) return;
       clearRecoveryTimer();
       recoveryTimer = window.setTimeout(() => {
         recoveryTimer = undefined;
@@ -155,7 +161,7 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
     }
 
     connectionTimer = window.setTimeout(activateDemo, runtimeConfig.connectionTimeoutMs + 500);
-    if (runtimeConfig.forceDemo) {
+    if (forceDemo) {
       activateDemo();
     } else {
       disconnect = connectLiveClient(symbol, interval, {
@@ -168,6 +174,11 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
             queueRef.current = [];
           }
           if (usingDemo || connection === "LIVE") return;
+          // A disconnect can interrupt the initial REST request after the
+          // connection watchdog was cleared. Keep the fallback reachable.
+          if (!hasRemoteSnapshot && connectionTimer === undefined) {
+            connectionTimer = window.setTimeout(activateDemo, runtimeConfig.connectionTimeoutMs + 500);
+          }
           setState((current) => withConnectionState(current, connection));
         },
         onSubscribed: () => {
@@ -175,6 +186,7 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
           // The timeout only guards the initial WebSocket connection. Once the
           // subscriptions exist, snapshot loading has its own timeout/fallback.
           if (connectionTimer !== undefined) window.clearTimeout(connectionTimer);
+          connectionTimer = undefined;
           transportReady = true;
           void loadSnapshotAfterSubscribe();
         },
@@ -210,7 +222,7 @@ export function useMarketStream(symbol: MarketSymbol, interval: ChartInterval): 
       stopDemo?.();
       disconnect?.();
     };
-  }, [interval, symbol]);
+  }, [forceDemo, interval, symbol]);
 
   return state;
 }

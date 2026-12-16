@@ -214,6 +214,7 @@ export type LiveEventType =
   | "PIPELINE";
 
 export interface LiveEnvelope<T = unknown> {
+  provider?: string;
   sequence: number;
   eventType: LiveEventType;
   symbol?: MarketSymbol;
