@@ -236,4 +236,45 @@ describe("useMarketStream", () => {
 
     unmount();
   });
+
+  it("disconnects in local-only mode and ignores a pending response until explicitly reconnected", async () => {
+    const pending = deferred<MarketSnapshot>();
+    liveMocks.fetchSnapshot.mockReturnValueOnce(pending.promise);
+    const { result, rerender, unmount } = renderHook(
+      (localOnly: boolean) => useMarketStream("BTCUSDT", "1m", localOnly),
+      { initialProps: false },
+    );
+    act(() => liveMocks.handlers?.onSubscribed());
+    rerender(true);
+    expect(liveMocks.disconnect).toHaveBeenCalledOnce();
+    await act(async () => {
+      pending.resolve(remoteSnapshot());
+      await vi.advanceTimersByTimeAsync(runtimeConfig.demoRecoveryRetryMs * 2);
+    });
+    expect(result.current.dataMode).toBe("DEMO");
+    expect(liveMocks.connect).toHaveBeenCalledOnce();
+    expect(liveMocks.fetchSnapshot).toHaveBeenCalledOnce();
+    rerender(false);
+    await act(async () => liveMocks.handlers?.onSubscribed());
+    expect(result.current.dataMode).toBe("LIVE");
+    expect(liveMocks.connect).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it("falls back if the socket drops during initial loading, even across repeated retries", async () => {
+    const pending = deferred<MarketSnapshot>();
+    liveMocks.fetchSnapshot.mockReturnValueOnce(pending.promise);
+    const { result, unmount } = renderHook(() => useMarketStream("BTCUSDT", "1m"));
+    act(() => {
+      liveMocks.handlers?.onSubscribed();
+      liveMocks.handlers?.onState("RECONNECTING");
+      vi.advanceTimersByTime(2_000);
+      liveMocks.handlers?.onState("RECONNECTING");
+      vi.advanceTimersByTime(4_000);
+    });
+    expect(result.current.connection).toBe("DEMO");
+    await act(async () => liveMocks.handlers?.onSubscribed());
+    expect(result.current.connection).toBe("LIVE");
+    unmount();
+  });
 });

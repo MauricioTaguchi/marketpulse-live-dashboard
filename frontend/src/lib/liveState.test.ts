@@ -189,7 +189,6 @@ describe("live state", () => {
     const initial = stateFromSnapshot({ ...snapshot, forecast: null });
     const liveForecast = {
       ...snapshot.forecast!,
-      provider: "BINANCE",
       generatedAt: "2026-08-31T12:00:05Z",
     };
 
@@ -221,5 +220,22 @@ describe("live state", () => {
     });
     expect(afterOlderStomp.forecast).toBe(newerRest);
     expect(afterOlderStomp.versions.FORECAST).toBe(2);
+  });
+
+  it("never copies simulated buffers, quotes or forecasts to a Binance snapshot", () => {
+    const demo = stateFromSnapshot(createDemoSnapshot("BTCUSDT", "1m"));
+    const fresh = stateFromSnapshot({
+      ...demo, provider: "BINANCE", trades: [], forecast: null,
+      pipeline: { ...demo.pipeline, history: [] },
+    });
+    expect(preserveEphemeralBuffers(demo, fresh)).toBe(fresh);
+    expect(mergeForecastBootstrap(fresh, demo.forecast!)).toBe(fresh);
+    expect(applyLiveEnvelope(fresh, {
+      eventType: "TICKER", sequence: fresh.versions.TICKER + 1, provider: "DEMO",
+      emittedAt: demo.serverTime, payload: demo.ticker,
+    })).toBe(fresh);
+    expect(applyLiveEnvelope(fresh, {
+      eventType: "FORECAST", sequence: 5, emittedAt: demo.serverTime, payload: demo.forecast,
+    })).toBe(fresh);
   });
 });

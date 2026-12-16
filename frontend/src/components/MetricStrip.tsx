@@ -15,7 +15,11 @@ export const MetricStrip = memo(function MetricStrip({ items }: { items: MetricI
           <span className="metric-card__label">{item.label}</span>
           <span className={`metric-card__value metric-card__value--${item.tone ?? "neutral"}`}>
             {item.value}
-            {item.direction ? <span className="metric-card__direction" aria-label={item.direction === "up" ? "up" : "down"}>{item.direction === "up" ? "↗" : "↘"}</span> : null}
+            {item.direction && (
+              <svg className="metric-card__direction" width="0.8em" height="0.8em" viewBox="0 0 16 16" aria-hidden="true">
+                <path d={item.direction === "up" ? "M2 14 14 2M3 2h11v11" : "M2 2l12 12M3 14h11V3"} fill="none" stroke="currentColor" strokeWidth="2" />
+              </svg>
+            )}
           </span>
         </div>
       ))}

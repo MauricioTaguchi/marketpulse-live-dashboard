@@ -7,7 +7,7 @@ import { Panel } from "../components/Panel";
 import { PipelineFlow } from "../components/PipelineFlow";
 import { RecentTradesTable } from "../components/RecentTradesTable";
 import { WatchlistTable } from "../components/WatchlistTable";
-import { formatCompactCurrency, formatDecimal, formatInteger, formatPercent, formatPrice } from "../lib/format";
+import { formatCompactAmount, formatDecimal, formatInteger, formatPercent, formatPrice } from "../lib/format";
 import type { ChartInterval, LiveDashboardState, MarketSymbol, Theme } from "../types/market";
 
 const MarketChart = lazy(() =>
@@ -20,9 +20,9 @@ export const OverviewView = memo(function OverviewView({ state, symbol, interval
     const midpoint = (ticker.askPrice + ticker.bidPrice) / 2;
     const spread = midpoint > 0 ? ((ticker.askPrice - ticker.bidPrice) / midpoint) * 100 : 0;
     return [
-      { label: "Price", value: `$${formatPrice(ticker.lastPrice, symbol)}` },
+      { label: "Price (USDT)", value: formatPrice(ticker.lastPrice, symbol) },
       { label: "24h change", value: formatPercent(ticker.priceChangePercent24h), tone: ticker.priceChangePercent24h >= 0 ? "positive" : "negative", direction: ticker.priceChangePercent24h >= 0 ? "up" : "down" },
-      { label: "24h volume", value: formatCompactCurrency(ticker.quoteVolume24h) },
+      { label: "24h volume (USDT)", value: formatCompactAmount(ticker.quoteVolume24h) },
       { label: "Spread", value: `${formatDecimal(spread, 2)}%` },
       { label: "Latency", value: `${formatInteger(ticker.latencyMs)} ms` },
     ];

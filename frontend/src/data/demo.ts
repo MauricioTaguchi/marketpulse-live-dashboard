@@ -95,10 +95,10 @@ function createTrades(symbol: MarketSymbol, price: number, now: number): Trade[]
   });
 }
 
-function watchlist(selected: MarketSymbol): WatchlistItem[] {
+function watchlist(selected: MarketSymbol, selectedPrice: number): WatchlistItem[] {
   return (Object.keys(SYMBOL_META) as MarketSymbol[]).map((symbol) => ({
     symbol,
-    lastPrice: SYMBOL_META[symbol].price,
+    lastPrice: symbol === selected ? selectedPrice : SYMBOL_META[symbol].price,
     priceChangePercent24h: SYMBOL_META[symbol].change,
     favorite: symbol === selected,
   }));
@@ -302,7 +302,7 @@ export function createDemoSnapshot(
     },
     candles,
     trades: createTrades(symbol, price, now),
-    watchlist: watchlist(symbol),
+    watchlist: watchlist(symbol, price),
     kpis: {
       sequence: 2_000,
       return24hPercent: meta.change,

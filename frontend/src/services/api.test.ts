@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { forecastFromApi, pipelineFromApi, tickerFromApi } from "./api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchInitialSnapshot, forecastFromApi, pipelineFromApi, tickerFromApi } from "./api";
 
 describe("tickerFromApi", () => {
   it("uses the actual bid and ask provided by the backend", () => {
@@ -247,4 +247,35 @@ describe("forecastFromApi", () => {
       expect(forecastFromApi(payload, "BTCUSDT")).toBeNull();
     }
   });
+});
+
+describe("snapshot source", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  function mockBackend(provider?: string, candleProvider?: string) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const symbol = url.split("/")[4];
+      const data = url.includes("/candles")
+        ? [{ provider: candleProvider, symbol, interval: "1m" }]
+        : { provider, symbol, version: 1, lastPrice: 120, updatedAt: "2026-08-31T12:00:00Z" };
+      return { ok: true, json: async () => data };
+    }));
+  }
+
+  it("accepts a consistently labelled backend demo", async () => {
+    mockBackend("DEMO", "DEMO");
+    const snapshot = await fetchInitialSnapshot("BTCUSDT", "1m");
+    expect(snapshot.provider).toBe("DEMO");
+    expect(snapshot.pipeline.stages[0].name).toBe("Simulator");
+    expect(snapshot.watchlist.find((row) => row.symbol === "BTCUSDT")?.lastPrice).toBe(snapshot.ticker.lastPrice);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it.each([[undefined, "BINANCE"], ["BINANCE", "DEMO"], ["UNKNOWN", "UNKNOWN"]])(
+    "rejects provider %s with candle source %s",
+    async (provider, candleProvider) => {
+      mockBackend(provider, candleProvider);
+      await expect(fetchInitialSnapshot("BTCUSDT", "1m")).rejects.toThrow("Inconsistent market source");
+    },
+  );
 });

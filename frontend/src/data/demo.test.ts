@@ -32,6 +32,12 @@ describe("demo stream", () => {
     expect(candles[1]?.sequence).toBeGreaterThan(candles[0]?.sequence ?? 0);
   });
 
+  it("uses the selected market price consistently in the watchlist", () => {
+    const snapshot = createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12));
+    expect(snapshot.watchlist.find((row) => row.symbol === snapshot.ticker.symbol)?.lastPrice)
+      .toBe(snapshot.ticker.lastPrice);
+  });
+
   it("creates deterministic bounded forecasts for both supported horizons", () => {
     const snapshot = createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12));
     expect(snapshot.forecast?.status).toBe("READY");

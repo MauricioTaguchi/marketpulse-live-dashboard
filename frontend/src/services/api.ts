@@ -37,6 +37,7 @@ interface RawMarketSnapshot {
 }
 
 interface RawKpiSnapshot {
+  provider?: string;
   version?: number;
   return24hPercent?: number | null;
   spreadAbsolute?: number | null;
@@ -51,6 +52,7 @@ interface RawKpiSnapshot {
 }
 
 interface RawCandle {
+  provider: string;
   symbol: string;
   interval: string;
   openTime: string;
@@ -514,39 +516,39 @@ export async function fetchInitialSnapshot(
     getJson<RawCandle[]>(endpoints.candles(symbol, interval)),
     getJson<RawKpiSnapshot>(endpoints.kpis(symbol)).catch(() => null),
     getJson<RawSystemStatus>(endpoints.systemStatus).catch(() => null),
-    ...symbols.map((item) => getJson<RawMarketSnapshot>(endpoints.marketSnapshot(item)).catch(() => null)),
+    ...symbols.map((item) => item === symbol
+      ? null
+      : getJson<RawMarketSnapshot>(endpoints.marketSnapshot(item)).catch(() => null)),
   ]);
 
+  const provider = rawTicker.provider?.toUpperCase();
+  if ((provider !== "BINANCE" && provider !== "DEMO") || rawTicker.symbol !== symbol
+    || rawCandles.some((row) => row.provider?.toUpperCase() !== provider
+      || row.symbol !== symbol || row.interval !== interval)
+    || (rawSystem?.provider && rawSystem.provider.toUpperCase() !== provider)
+    || (rawKpis?.provider && rawKpis.provider.toUpperCase() !== provider)) {
+    throw new Error("Inconsistent market source. Reloading the snapshot is required.");
+  }
   const ticker = tickerFromApi(rawTicker, symbol);
   // The candle REST endpoint does not expose the topic version. A zero baseline
   // lets any candle received after the STOMP subscription win the merge.
   const candles = rawCandles.map((candle) => candleFromApi(candle, symbol, interval, 0));
   const watchlistItems: WatchlistItem[] = symbols.flatMap((item, index) => {
-    const result = watchlistResults[index];
-    if (result) {
-      return [{
-          symbol: item,
-          lastPrice: numberValue(result.lastPrice),
-          priceChangePercent24h: numberValue(result.priceChangePercent),
-          favorite: item === symbol,
-      }];
-    }
-    if (item === symbol) {
-      return [{
-        symbol: item,
-        lastPrice: ticker.lastPrice,
-        priceChangePercent24h: ticker.priceChangePercent24h,
-        favorite: true,
-      }];
-    }
-    return [];
+    const result = item === symbol ? rawTicker : watchlistResults[index];
+    if (result?.provider?.toUpperCase() !== provider || result.symbol !== item) return [];
+    return [{
+      symbol: item,
+      lastPrice: numberValue(result.lastPrice),
+      priceChangePercent24h: numberValue(result.priceChangePercent),
+      favorite: item === symbol,
+    }];
   });
 
   const pipeline = rawSystem
-    ? pipelineFromApi(rawSystem, now)
-    : pipelineFromApi({ connected: false, state: "DEGRADED" }, now);
+    ? pipelineFromApi({ ...rawSystem, provider }, now)
+    : pipelineFromApi({ connected: false, state: "DEGRADED", provider }, now);
   return {
-    provider: stringValue(rawTicker.provider, "BINANCE").toUpperCase(),
+    provider,
     sequence: ticker.sequence,
     serverTime: rawTicker.updatedAt,
     ticker,

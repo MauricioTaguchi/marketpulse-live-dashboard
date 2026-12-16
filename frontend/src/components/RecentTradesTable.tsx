@@ -6,7 +6,7 @@ export const RecentTradesTable = memo(function RecentTradesTable({ trades, symbo
   return (
     <div className="table-scroll trades-scroll" tabIndex={0} aria-label="Scrollable recent trades table">
       <table className="data-table trades-table">
-        <thead><tr><th>Price (USD)</th><th>Quantity ({baseAsset(symbol)})</th><th>Time</th><th>Side</th></tr></thead>
+        <thead><tr><th>Price (USDT)</th><th>Quantity ({baseAsset(symbol)})</th><th>Time</th><th>Side</th></tr></thead>
         <tbody>
           {trades.length === 0 ? (
             <tr><td colSpan={4} className="empty-cell">Waiting for live trades…</td></tr>
