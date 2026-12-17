@@ -1,18 +1,11 @@
 import { memo, useMemo } from "react";
 import type { ApexOptions } from "apexcharts";
 import ReactApexChart from "react-apexcharts";
-import { formatDecimal, formatInteger } from "../lib/format";
+import { formatDecimal, formatInteger, INTERVAL_LABEL } from "../lib/format";
 import type { ChartInterval, PipelinePoint, Theme } from "../types/market";
 import { ExpandIcon } from "./icons";
 import { IntervalControl } from "./IntervalControl";
 import { Panel } from "./Panel";
-
-const WINDOW_COPY: Record<ChartInterval, string> = {
-  "1m": "1 min",
-  "5m": "5 min",
-  "15m": "15 min",
-  "1h": "1 h",
-};
 
 const WINDOW_MS: Record<ChartInterval, number> = {
   "1m": 60_000,
@@ -58,7 +51,7 @@ export const PipelineMetricsChart = memo(function PipelineMetricsChart({ history
   };
 
   return (
-    <Panel id="pipeline-chart-panel" className="pipeline-chart-panel" title={`Throughput and latency · last ${WINDOW_COPY[interval]}`} action={<div className="chart-actions"><IntervalControl value={interval} onChange={onIntervalChange} /><button className="icon-button chart-expand" type="button" onClick={requestFullscreen} aria-label="View chart in full screen"><ExpandIcon /></button></div>}>
+    <Panel id="pipeline-chart-panel" className="pipeline-chart-panel" title={`Throughput and latency · last ${INTERVAL_LABEL[interval]}`} action={<div className="chart-actions"><IntervalControl value={interval} onChange={onIntervalChange} /><button className="icon-button chart-expand" type="button" onClick={requestFullscreen} aria-label="View chart in full screen"><ExpandIcon /></button></div>}>
       <div className="pipeline-chart" role="img" aria-label="Pipeline throughput and latency chart">
         <ReactApexChart options={options} series={series} type="line" height="100%" />
       </div>

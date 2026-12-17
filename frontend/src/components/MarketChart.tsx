@@ -1,18 +1,11 @@
 import { memo, useMemo } from "react";
 import type { ApexOptions } from "apexcharts";
 import ReactApexChart from "react-apexcharts";
-import { formatDecimal, formatPrice, symbolLabel } from "../lib/format";
+import { formatDecimal, formatPrice, symbolLabel, INTERVAL_LABEL } from "../lib/format";
 import type { Candle, ChartInterval, MarketSymbol, Theme } from "../types/market";
 import { ExpandIcon } from "./icons";
 import { IntervalControl } from "./IntervalControl";
 import { Panel } from "./Panel";
-
-const INTERVAL_COPY: Record<ChartInterval, string> = {
-  "1m": "1 min",
-  "5m": "5 min",
-  "15m": "15 min",
-  "1h": "1 h",
-};
 
 function bounds(candles: Candle[]): { min: number; max: number } {
   if (candles.length === 0) return { min: 0, max: 1 };
@@ -132,7 +125,7 @@ export const MarketChart = memo(function MarketChart({ candles, symbol, interval
     <Panel
       id="market-chart-panel"
       className="market-chart-panel"
-      title={`${symbolLabel(symbol)} · ${INTERVAL_COPY[interval]} candles`}
+      title={`${symbolLabel(symbol)} · ${INTERVAL_LABEL[interval]} candles`}
       action={<div className="chart-actions"><IntervalControl value={interval} onChange={onIntervalChange} supportedIntervals={["1m"]} /><button className="icon-button chart-expand" type="button" onClick={requestFullscreen} aria-label="View chart in full screen"><ExpandIcon /></button></div>}
     >
       {last ? (

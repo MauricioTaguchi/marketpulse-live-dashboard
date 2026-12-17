@@ -1,12 +1,11 @@
 # Experimental statistical forecasting
 
-MarketPulse produces **experimental 15- and 60-minute price projections** from
-closed one-minute candles. The feature is designed to demonstrate a complete,
-testable forecasting pipeline: data validation, model selection, uncertainty,
-backtesting, REST delivery, and live STOMP updates.
+The service estimates the price 15 and 60 minutes after the last closed
+one-minute candle. It tests whether weighting recent returns more heavily
+improves on a simple baseline of carrying the last close forward. Each
+horizon is evaluated separately, so the models can differ.
 
-It does not predict with certainty and must not be interpreted as investment
-advice, a price target, or a buy/sell signal.
+The estimates are experimental and should never be used as investment advice.
 
 ## Output
 

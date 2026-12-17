@@ -1,21 +1,19 @@
 # MarketPulse design system
 
-This file documents the visual rules implemented by the application.
+## Dashboard views
 
-## Product surface
+**Overview** groups the selected pair’s price, one-minute candles, recent
+trades and experimental forecasts with the watchlist and a pipeline summary.
 
-MarketPulse is a near-real-time market and data-pipeline monitor. It has two
-primary views:
+**Pipeline** shows how frequently events arrive, how far each stream lags
+and which storage services are available. A missing measurement stays
+unavailable. The source strip identifies simulated data in both views.
 
-- `Overview`: live market context, candlesticks, watchlist, recent trades,
-  and an operational pipeline summary.
-- `Pipeline`: throughput, latency, stream freshness, data quality, and the
-  persistence signals currently exposed; unavailable signals stay explicit.
+## Dark theme
 
-The interface is an application surface, not a marketing page. Labels are
-neutral and values remain data-backed or explicitly marked as demo data.
-
-## Color lock
+The [stylesheet](../frontend/src/styles.css) defines both palettes. The light
+theme overrides the same tokens, so the chart axes and panels can use the
+same color names in either theme.
 
 | Token | Value | Use |
 | --- | --- | --- |
@@ -32,97 +30,35 @@ neutral and values remain data-backed or explicitly marked as demo data.
 | `--color-negative` | `#ff5c70` | Negative movement and failure state |
 | `--color-warning` | `#f5b942` | Reconnecting or stale state |
 
-No purple gradient, neon grid, colored page wash, or decorative glow is
-permitted. Positive and negative states always include a sign, arrow, or text
-label so meaning does not rely on color alone.
+## Reading the numbers
 
-## Typography
+Prices and volumes use tabular digits so decimal places stay aligned as
+values change. Positive and negative movements pair color with a sign or
+arrow. The source label stays above the metrics in either view, even when
+the compact header shows only the connection dot.
 
-- UI family: `Inter`, with `system-ui`, `Segoe UI`, and sans-serif fallbacks.
-- Numeric family: `JetBrains Mono`, with `SFMono-Regular` and monospace
-  fallbacks; use `font-variant-numeric: tabular-nums`.
-- Product name: 22 px / 700.
-- Navigation: 14 px / 600.
-- Panel title: 15–16 px / 650.
-- Control and table text: 12–14 px / 500.
-- KPI value: 24–28 px / 650 on desktop, 21–24 px on mobile.
-- Axis and metadata: never below 12 px.
+The [pipeline view](../frontend/src/views/PipelineView.tsx) distinguishes
+the time range on the horizontal axis from each metric’s sampling period.
+Changing the chart window updates its footer. Redis availability describes
+service status. A cache hit rate would require separate hit and miss counts.
 
-## Geometry and rhythm
+## Layout
 
-- Desktop content width: fluid with 24 px outer gutters; cap at 1600 px.
-- Mobile gutters: 12 px.
-- Spacing scale: 4, 8, 12, 16, 20, 24, 32, 40 px.
-- Panel radius: 10 px; controls: 6–8 px; status dots are circular.
-- Panel border: 1 px; shadows are restrained and never replace borders.
-- Primary desktop grid: market chart `minmax(0, 3fr)` and right rail
-  `minmax(290px, 1fr)`.
-- Avoid nested cards. A panel may contain rows, tables, or charts without
-  giving every child another floating container.
+- At 1024 px and below, the watchlist and recent trades move below the chart.
+- At 720 px and below, navigation moves to a second row. Wide tables scroll
+  inside their panels, keeping the rest of the page in place.
+- At 520 px and below, forecast controls move below the panel title.
+- At 375 px and below, the wordmark drops its icon to leave room for the
+  pair selector and menu on a 320 px screen.
 
-## Component families
-
-- `AppHeader`: brand, two view tabs, symbol selector, connection status, theme.
-- `MetricStrip` / `MetricCard`: compact value, unit, optional direction.
-- `Panel`: shared title row, action area, border, and surface treatment.
-- `MarketChart`: ApexCharts candlestick plus aligned volume chart.
-- `WatchlistTable`: symbol, price, and rolling 24-hour change.
-- `RecentTradesTable`: price, quantity, time, and aggressor side.
-- `PipelineFlow`: six stages with explicit state and stage metrics.
-- `StreamHealthTable`: stream freshness, count, and last event.
-- `QualityTable`: duplicates, gaps, missing candles, reconciliation errors.
-- `ConnectionStatus`: `LIVE`, `CONNECTING`, `RECONNECTING`, `STALE`, `OFFLINE`.
-
-All frequently updating regions are isolated components. Transient WebSocket
-message queues use refs; bounded render state uses functional updates and ring
-buffers.
-
-## Icon inventory
-
-- Brand: a custom code-native pulse/wave SVG using the accent color.
-- Theme: sun/moon outline icon, 18 px, 1.8 px stroke.
-- Selector: downward chevron, 16 px.
-- Connection: 8 px semantic dot plus explicit text.
-- Status: circle-check, triangle-alert, or circle-x, 14–16 px.
-- Pipeline: database/server/cache/send/monitor metaphors with consistent
-  outline weight; provider/framework logos are not required.
-
-## Visible-copy lock
-
-Above the fold, the allowed authored copy is:
-
-- `MarketPulse`
-- `Overview`
-- `Pipeline`
-- `Live`, `Reconnecting`, `Stale data`, `Offline`
-- `Price`, `24h change`, `24h volume`, `Spread`, `Latency`
-- `BTC/USDT · 1 min candles`
-- `Market now`
-- `Recent trades`
-- `Pipeline health`
-
-Pipeline view copy is limited to the labels visible in
-`marketpulse-pipeline-desktop.png`. Runtime error text and accessible labels may
-be added when functionally required.
-
-## Responsive continuation
-
-- At 1024 px, the right rail moves below the chart.
-- At 720 px, header controls wrap into two rows, the KPI strip becomes two
-  columns, and the pipeline becomes a horizontally scrollable sequence.
-- At 480 px, the chart keeps a minimum usable height, table regions scroll
-  inside their own panels, and tap targets remain at least 44 px.
-- The page itself must never overflow horizontally.
-
-## Motion
-
-- Values use a brief 160 ms color/opacity transition on change.
-- Chart updates animate only when doing so does not create a backlog.
-- Selected tabs and controls transition in 140–180 ms.
-- `prefers-reduced-motion` disables value pulses and chart animation.
+The [header styles](../frontend/src/styles.css) also account for the user's
+reduced-motion preference.
 
 ## Reference screenshots
 
-- `docs/design/marketpulse-overview-desktop.png`
-- `docs/design/marketpulse-overview-mobile.png`
-- `docs/design/marketpulse-pipeline-desktop.png`
+These earlier captures use simulated data. The current build also labels
+the data source and includes an experimental forecast panel.
+
+- [Overview on desktop](design/marketpulse-overview-desktop.png)
+- [Overview on mobile](design/marketpulse-overview-mobile.png)
+- [Pipeline on desktop](design/marketpulse-pipeline-desktop.png)

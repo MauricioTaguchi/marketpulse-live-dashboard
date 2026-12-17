@@ -36,7 +36,7 @@ export const PipelineView = memo(function PipelineView({ state, interval, theme,
         <Panel title="Data quality" bodyClassName="panel__body--flush"><QualityTable metrics={state.pipeline.quality} /></Panel>
         <Panel title="Persistence"><PersistenceList metrics={state.pipeline.persistence} /></Panel>
       </div>
-      <DashboardFooter updatedAt={state.serverTime} view="pipeline" demo={state.dataMode === "DEMO"} />
+      <DashboardFooter interval={interval} view="pipeline" demo={state.dataMode === "DEMO"} />
     </>
   );
 });

@@ -1,4 +1,11 @@
-import type { MarketSymbol } from "../types/market";
+import type { ChartInterval, MarketSymbol } from "../types/market";
+
+export const INTERVAL_LABEL: Record<ChartInterval, string> = {
+  "1m": "1 min",
+  "5m": "5 min",
+  "15m": "15 min",
+  "1h": "1 h",
+};
 
 const priceFormatters = new Map<number, Intl.NumberFormat>();
 

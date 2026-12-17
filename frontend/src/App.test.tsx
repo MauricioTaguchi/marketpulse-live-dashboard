@@ -36,6 +36,11 @@ describe("MarketPulse", () => {
     await user.click(screen.getAllByRole("button", { name: "Pipeline" })[0]);
     expect(screen.getByRole("heading", { name: "Stream health" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Data quality" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Throughput and latency · last 15 min" })).toBeInTheDocument();
+    expect(screen.getByText(/Chart window: 15 min/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "1h" }));
+    expect(screen.getByText(/Chart window: 1 h/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Throughput and latency · last 1 h" })).toBeInTheDocument();
   });
 
   it("changes the symbol and theme through accessible controls", async () => {

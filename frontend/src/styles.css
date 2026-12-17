@@ -1411,6 +1411,12 @@ a:focus-visible,
   .persistence-list > div { align-items: flex-start; flex-direction: column; gap: 5px; padding-block: 9px; }
 }
 
+@media (max-width: 375px) {
+  .brand__icon { display: none; }
+  .brand span { font-size: 16px; }
+  .connection { min-width: 12px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
