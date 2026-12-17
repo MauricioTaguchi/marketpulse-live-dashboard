@@ -199,6 +199,7 @@ export interface MarketSnapshot {
   candles: Candle[];
   trades: Trade[];
   watchlist: WatchlistItem[];
+  watchlistVersions: Partial<Record<MarketSymbol, number>>;
   kpis: AnalyticalKpis;
   forecast: ForecastSnapshot | null;
   pipeline: PipelineSnapshot;
@@ -226,5 +227,4 @@ export interface LiveDashboardState extends MarketSnapshot {
   connection: ConnectionState;
   dataMode: "LIVE" | "DEMO";
   versions: Record<LiveEventType, number>;
-  watchlistVersions: Partial<Record<MarketSymbol, number>>;
 }

@@ -1,4 +1,5 @@
 import { runtimeConfig } from "../config";
+import { MARKET_SYMBOLS } from "../types/market";
 import type {
   Candle,
   ConnectionState,
@@ -9,6 +10,7 @@ import type {
   PipelineSnapshot,
   Ticker,
   Trade,
+  WatchlistItem,
 } from "../types/market";
 
 export function boundedAppend<T>(items: readonly T[], item: T, limit: number): T[] {
@@ -49,7 +51,6 @@ export function stateFromSnapshot(snapshot: MarketSnapshot): LiveDashboardState 
       FORECAST: 0,
       PIPELINE: snapshot.pipeline.sequence,
     },
-    watchlistVersions: {},
   };
 }
 
@@ -127,6 +128,20 @@ export function mergeForecastBootstrap(
   return { ...state, forecast };
 }
 
+function updateWatchlist(rows: WatchlistItem[], ticker: Ticker): WatchlistItem[] {
+  const { symbol, lastPrice, priceChangePercent24h } = ticker;
+  const index = rows.findIndex((item) => item.symbol === symbol);
+  const next = [...rows];
+  if (index >= 0) {
+    next[index] = { ...rows[index], lastPrice, priceChangePercent24h };
+  } else {
+    // A secondary pair can miss the initial REST load while its stream is healthy.
+    next.push({ symbol, lastPrice, priceChangePercent24h, favorite: false });
+    next.sort((a, b) => MARKET_SYMBOLS.indexOf(a.symbol) - MARKET_SYMBOLS.indexOf(b.symbol));
+  }
+  return next;
+}
+
 export function applyLiveEnvelope(
   state: LiveDashboardState,
   envelope: LiveEnvelope,
@@ -135,18 +150,11 @@ export function applyLiveEnvelope(
   if (envelope.eventType === "WATCHLIST") {
     const ticker = envelope.payload as Ticker;
     const symbol = envelope.symbol ?? ticker.symbol;
-    if (!symbol || envelope.sequence <= (state.watchlistVersions[symbol] ?? 0)) return state;
+    if (!MARKET_SYMBOLS.includes(symbol) || ticker.symbol !== symbol || symbol === state.ticker.symbol) return state;
+    if (envelope.sequence <= (state.watchlistVersions[symbol] ?? 0)) return state;
     return {
       ...state,
-      watchlist: state.watchlist.map((item) =>
-        item.symbol === symbol
-          ? {
-              ...item,
-              lastPrice: ticker.lastPrice,
-              priceChangePercent24h: ticker.priceChangePercent24h,
-            }
-          : item,
-      ),
+      watchlist: updateWatchlist(state.watchlist, ticker),
       versions: {
         ...state.versions,
         WATCHLIST: Math.max(state.versions.WATCHLIST, envelope.sequence),
@@ -173,7 +181,7 @@ export function applyLiveEnvelope(
   }
   if (envelope.sequence <= state.versions[envelope.eventType]) return state;
 
-  const advancesMarketTime = ["TICKER", "CANDLE", "TRADE", "WATCHLIST"].includes(
+  const advancesMarketTime = ["TICKER", "CANDLE", "TRADE"].includes(
     envelope.eventType,
   );
   const base = {
@@ -188,21 +196,10 @@ export function applyLiveEnvelope(
 
   switch (envelope.eventType) {
     case "TICKER": {
-        const ticker = envelope.payload as Ticker;
-        return {
-          ...base,
-          ticker,
-          watchlist: state.watchlist.map((item) =>
-            item.symbol === ticker.symbol
-              ? {
-                  ...item,
-                  lastPrice: ticker.lastPrice,
-                  priceChangePercent24h: ticker.priceChangePercent24h,
-                }
-              : item,
-          ),
-        };
-      }
+      const ticker = envelope.payload as Ticker;
+      if (ticker.symbol !== state.ticker.symbol) return state;
+      return { ...base, ticker, watchlist: updateWatchlist(state.watchlist, ticker) };
+    }
     case "CANDLE":
       return { ...base, candles: upsertCandle(state.candles, envelope.payload as Candle) };
     case "TRADE":

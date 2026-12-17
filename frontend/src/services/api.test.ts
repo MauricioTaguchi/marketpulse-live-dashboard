@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyLiveEnvelope, mergeQueuedEvents, stateFromSnapshot } from "../lib/liveState";
 import { fetchInitialSnapshot, forecastFromApi, pipelineFromApi, tickerFromApi } from "./api";
 
 describe("tickerFromApi", () => {
@@ -54,6 +55,13 @@ describe("tickerFromApi", () => {
     ).toBe(0);
 
     expect(pipelineFromApi({ connected: true }, Date.now(), 7).sequence).toBe(7);
+  });
+
+  it("labels a Redis status flag as availability rather than a measured hit rate", () => {
+    const pipeline = pipelineFromApi({ connected: true, redisAvailable: true });
+    expect(pipeline.persistence).toContainEqual({
+      name: "Redis availability", value: "Available", state: "HEALTHY",
+    });
   });
 
   it("does not report a healthy backend or PostgreSQL when the system is degraded", () => {
@@ -252,15 +260,54 @@ describe("forecastFromApi", () => {
 describe("snapshot source", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  function mockBackend(provider?: string, candleProvider?: string) {
+  function mockBackend(provider?: string, candleProvider?: string, missingPair?: string) {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const symbol = url.split("/")[4];
+      if (missingPair && symbol === missingPair) throw new Error("Temporary quote outage");
+      const version = symbol === "ETHUSDT" ? 12 : 300;
       const data = url.includes("/candles")
         ? [{ provider: candleProvider, symbol, interval: "1m" }]
-        : { provider, symbol, version: 1, lastPrice: 120, updatedAt: "2026-08-31T12:00:00Z" };
+        : { provider, symbol, version, lastPrice: 120, updatedAt: "2026-08-31T12:00:00Z" };
       return { ok: true, json: async () => data };
     }));
   }
+
+  it("compares buffered prices with the REST version for each pair", async () => {
+    mockBackend("DEMO", "DEMO");
+    const snapshot = await fetchInitialSnapshot("BTCUSDT", "1m");
+    const event = (sequence: number, lastPrice: number) => ({
+      provider: "DEMO",
+      eventType: "WATCHLIST" as const,
+      emittedAt: "2026-08-31T12:00:01Z",
+      symbol: "ETHUSDT" as const,
+      sequence,
+      payload: { ...snapshot.ticker, symbol: "ETHUSDT" as const, sequence, lastPrice },
+    });
+    const state = mergeQueuedEvents(snapshot, [event(11, 110), event(12, 115)]);
+    expect(state.watchlist.find((item) => item.symbol === "ETHUSDT")?.lastPrice).toBe(120);
+    const updated = applyLiveEnvelope(state, event(13, 130));
+    expect(updated.watchlist.find((item) => item.symbol === "ETHUSDT")?.lastPrice).toBe(130);
+    expect(updated.ticker).toEqual(snapshot.ticker);
+  });
+
+  it("restores a missing quote in pair order when the stream catches up", async () => {
+    mockBackend("DEMO", "DEMO", "ETHUSDT");
+    const state = stateFromSnapshot(await fetchInitialSnapshot("BTCUSDT", "1m"));
+    expect(state.watchlist.map((item) => item.symbol)).toEqual(["BTCUSDT", "SOLUSDT"]);
+    const event = {
+      provider: "DEMO",
+      eventType: "WATCHLIST" as const,
+      symbol: "ETHUSDT" as const,
+      sequence: 1,
+      emittedAt: "2026-08-31T12:00:01Z",
+      payload: { ...state.ticker, symbol: "ETHUSDT" as const, sequence: 1, lastPrice: 2800 },
+    };
+    expect(applyLiveEnvelope(state, { ...event, provider: "BINANCE" })).toBe(state);
+    const updated = applyLiveEnvelope(state, event);
+    expect(updated.watchlist.map((item) => item.symbol)).toEqual(["BTCUSDT", "ETHUSDT", "SOLUSDT"]);
+    expect(updated.watchlist[1].lastPrice).toBe(2800);
+    expect(applyLiveEnvelope(updated, event)).toBe(updated);
+  });
 
   it("accepts a consistently labelled backend demo", async () => {
     mockBackend("DEMO", "DEMO");

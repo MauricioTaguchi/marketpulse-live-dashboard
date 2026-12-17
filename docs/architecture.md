@@ -1,16 +1,16 @@
 # MarketPulse architecture
 
-## Purpose
+The Java service receives market events from Binance Spot or the local demo
+feed. React loads the initial state over REST and listens for changes over
+WebSocket/STOMP. Redis holds recent state. PostgreSQL stores closed candles
+and checkpoints so historical queries survive a restart.
 
-MarketPulse is an **event-driven, near-real-time** market monitor. It consumes
-public Binance Spot data, normalizes events in Java, maintains current state in
-Redis, persists closed candles in PostgreSQL, and distributes updates to React
-over WebSocket/STOMP. A bounded statistical-forecast stage derives experimental
-15- and 60-minute projections from consecutive closed candles.
+The latency chart measures time from the source event to arrival at the
+backend. The p95 uses a rolling five-minute sample. WebSocket delivery,
+browser queues and rendering add further delay before a price appears on
+screen.
 
-The system makes no hard-real-time guarantee: end-to-end latency depends on the
-source cadence, network, processing, queues, and rendering. MarketPulse measures
-that latency instead of assuming a fixed value.
+## Live data flow
 
 ```mermaid
 flowchart LR
@@ -83,12 +83,12 @@ To reduce the race window between REST and WebSocket:
 1. React connects and subscribes to the topics;
 2. it temporarily buffers incoming events;
 3. it fetches the snapshot and history through REST;
-4. it maintains an independent version reference for ticker, candle, trade,
-   KPI, forecast, and pipeline-status streams;
-5. it discards stale messages within each stream and applies subsequent
-   messages in emission order.
+4. it records the REST ticker version for each watchlist pair that loaded
+   successfully. The other streams maintain separate version counters.
+5. it discards duplicate or older versions within each stream. A pair that
+   failed to load can rejoin the watchlist on its next ticker update.
 
-Candle and trade arrays use bounded ring buffers.
+The client caps both the candle history and the recent trade list.
 
 ## Core contracts
 
@@ -114,10 +114,10 @@ STOMP:
 - `/topic/system/status`
 
 Every STOMP envelope includes `schemaVersion`, `type`, `version`, and
-`emittedAt`. Market events also include `symbol`, `sourceEventTime`, and
-`receivedAt` in the `data` field. The `version` field orders a topic, while
-`sourceSequence` preserves upstream order. System status uses its own
-telemetry contract.
+`emittedAt`. The `version` field orders updates within a topic. The `data`
+payload depends on the event type. For example, a ticker includes
+`sourceEventTime` and `updatedAt`, while a forecast has its own calculation
+time and expiry.
 
 The forecast response has one of five states: `READY`, `DISABLED`,
 `INSUFFICIENT_DATA`, `STALE_DATA`, or `UNAVAILABLE`. `UNAVAILABLE` distinguishes

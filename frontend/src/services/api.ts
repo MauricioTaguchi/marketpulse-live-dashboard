@@ -1,4 +1,5 @@
 import { endpoints, runtimeConfig } from "../config";
+import { MARKET_SYMBOLS } from "../types/market";
 import type {
   AnalyticalKpis,
   Candle,
@@ -499,7 +500,7 @@ export function pipelineFromApi(
     persistence: [
       { name: "Last confirmed 1m candle", value: "Unavailable", state: "DEGRADED" as const },
       { name: "PostgreSQL write latency (p95)", value: "Unavailable", state: "DEGRADED" as const },
-      { name: "Redis cache hit rate", value: raw.redisAvailable ? "Available" : "Unavailable", state: cacheState },
+      { name: "Redis availability", value: raw.redisAvailable == null ? "Unknown" : raw.redisAvailable ? "Available" : "Unavailable", state: cacheState },
       { name: "Pending PostgreSQL writes", value: "Unavailable", state: "DEGRADED" as const },
     ],
   };
@@ -510,13 +511,12 @@ export async function fetchInitialSnapshot(
   interval: ChartInterval,
 ): Promise<MarketSnapshot> {
   const now = Date.now();
-  const symbols: MarketSymbol[] = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
   const [rawTicker, rawCandles, rawKpis, rawSystem, ...watchlistResults] = await Promise.all([
     getJson<RawMarketSnapshot>(endpoints.marketSnapshot(symbol)),
     getJson<RawCandle[]>(endpoints.candles(symbol, interval)),
     getJson<RawKpiSnapshot>(endpoints.kpis(symbol)).catch(() => null),
     getJson<RawSystemStatus>(endpoints.systemStatus).catch(() => null),
-    ...symbols.map((item) => item === symbol
+    ...MARKET_SYMBOLS.map((item) => item === symbol
       ? null
       : getJson<RawMarketSnapshot>(endpoints.marketSnapshot(item)).catch(() => null)),
   ]);
@@ -533,9 +533,12 @@ export async function fetchInitialSnapshot(
   // The candle REST endpoint does not expose the topic version. A zero baseline
   // lets any candle received after the STOMP subscription win the merge.
   const candles = rawCandles.map((candle) => candleFromApi(candle, symbol, interval, 0));
-  const watchlistItems: WatchlistItem[] = symbols.flatMap((item, index) => {
+  // Each pair has its own version. A buffered event may predate its REST response.
+  const watchlistVersions: MarketSnapshot["watchlistVersions"] = {};
+  const watchlistItems: WatchlistItem[] = MARKET_SYMBOLS.flatMap((item, index) => {
     const result = item === symbol ? rawTicker : watchlistResults[index];
     if (result?.provider?.toUpperCase() !== provider || result.symbol !== item) return [];
+    watchlistVersions[item] = numberValue(result.version);
     return [{
       symbol: item,
       lastPrice: numberValue(result.lastPrice),
@@ -555,6 +558,7 @@ export async function fetchInitialSnapshot(
     candles,
     trades: [],
     watchlist: watchlistItems,
+    watchlistVersions,
     // KPI topic owns a separate monotonic version, so REST starts at zero.
     kpis: kpisFromApi(rawKpis, ticker.priceChangePercent24h, now, 0),
     forecast: null,

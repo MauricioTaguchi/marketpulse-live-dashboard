@@ -303,6 +303,7 @@ export function createDemoSnapshot(
     candles,
     trades: createTrades(symbol, price, now),
     watchlist: watchlist(symbol, price),
+    watchlistVersions: {},
     kpis: {
       sequence: 2_000,
       return24hPercent: meta.change,
