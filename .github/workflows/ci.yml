@@ -13,7 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker compose config --quiet
+      - name: Validate Compose with disposable settings
+        run: |
+          make init
+          docker compose config --quiet
 
   backend:
     runs-on: ubuntu-latest
@@ -50,6 +53,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Generate isolated demo settings
+        id: init
+        run: make init
       - name: Build and start the demo stack
         run: SPRING_PROFILES_ACTIVE=demo docker compose up --build --wait
       - name: Smoke-test REST and frontend
@@ -60,6 +66,8 @@ jobs:
             forecast_response=$(curl --silent --show-error --fail "$forecast_url") || true
             if jq --exit-status '
               .status == "READY"
+              and .provider == "DEMO"
+              and (.dataQuality.consecutiveCandles >= 300)
               and (.referencePrice > 0)
               and (.validUntil | type == "string" and length > 0)
               and (.forecasts | length == 2)
@@ -83,7 +91,7 @@ jobs:
                   .direction.stableProbabilityPercent,
                   .direction.downProbabilityPercent
                 ] | add) <= 100.001)
-                and (.backtest.samples > 0)
+                and (.backtest.samples >= 20)
               )
             ' >/dev/null 2>&1 <<<"$forecast_response"; then
               break
@@ -96,5 +104,5 @@ jobs:
           done
           curl --fail http://localhost:3000/healthz
       - name: Stop the stack
-        if: always()
+        if: always() && steps.init.outcome == 'success'
         run: docker compose down --volumes

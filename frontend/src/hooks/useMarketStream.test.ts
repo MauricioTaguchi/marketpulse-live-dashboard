@@ -113,6 +113,33 @@ describe("useMarketStream", () => {
     unmount();
   });
 
+  it("does not let duplicates, older versions or another market reset the freshness timer", async () => {
+    const { result, unmount } = renderHook(() => useMarketStream("BTCUSDT", "1m"));
+    await act(async () => liveMocks.handlers?.onSubscribed());
+    const ticker = result.current.ticker;
+    const replay: LiveEnvelope = {
+      sequence: ticker.sequence, eventType: "TICKER", symbol: "BTCUSDT", provider: "BINANCE",
+      emittedAt: ticker.eventTime, payload: ticker,
+    };
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+      liveMocks.handlers?.onEvent(replay);
+      vi.advanceTimersByTime(3_000);
+    });
+    expect(result.current.connection).toBe("STALE");
+    for (const event of [
+      replay,
+      { ...replay, sequence: ticker.sequence - 1 },
+      { ...replay, symbol: "ETHUSDT" as const, sequence: ticker.sequence + 1 },
+      { ...replay, provider: "DEMO", sequence: ticker.sequence + 1 },
+    ]) {
+      act(() => liveMocks.handlers?.onEvent(event));
+      expect(result.current.connection).toBe("STALE");
+      expect(result.current.ticker).toBe(ticker);
+    }
+    unmount();
+  });
+
   it("ignores a late failure from a stale bootstrap", async () => {
     const first = deferred<MarketSnapshot>();
     const second = deferred<MarketSnapshot>();

@@ -11,13 +11,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -27,7 +26,6 @@ public class SystemStatusService {
 
     private static final int RATE_WINDOW_SECONDS = 10;
     private static final Duration LATENCY_WINDOW = Duration.ofMinutes(5);
-    private static final int MAX_LATENCY_SAMPLES = 20_000;
     private static final Duration RECONNECT_WINDOW = Duration.ofHours(24);
     private static final int MAX_RECONNECT_EVENTS = 10_000;
     private static final int CANDLE_WINDOW_MINUTES = 60;
@@ -245,35 +243,48 @@ public class SystemStatusService {
     }
 
     private static final class BoundedLatencyWindow {
-        private final ArrayDeque<LatencySample> samples = new ArrayDeque<>();
+        private final TreeMap<Long, Map<Long, Long>> countsBySecond = new TreeMap<>();
 
         private synchronized void record(Instant observedAt, long latencyMs) {
-            samples.addLast(new LatencySample(observedAt, latencyMs));
-            prune(observedAt);
-            while (samples.size() > MAX_LATENCY_SAMPLES) {
-                samples.removeFirst();
-            }
+            long second = observedAt.getEpochSecond();
+            countsBySecond.computeIfAbsent(second, ignored -> new HashMap<>())
+                    .merge(bucket(latencyMs), 1L, Long::sum);
+            expireBefore(countsBySecond.lastKey());
         }
 
         private synchronized double percentile95(Instant checkedAt) {
-            prune(checkedAt);
-            if (samples.isEmpty()) {
-                return 0;
+            long second = checkedAt.getEpochSecond();
+            expireBefore(second);
+            TreeMap<Long, Long> totals = new TreeMap<>();
+            long count = 0;
+            for (Map<Long, Long> histogram : countsBySecond.headMap(second, true).values()) {
+                for (var bin : histogram.entrySet()) {
+                    totals.merge(bin.getKey(), bin.getValue(), Long::sum);
+                    count += bin.getValue();
+                }
             }
-            List<Long> values = new ArrayList<>(samples.size());
-            for (LatencySample sample : samples) {
-                values.add(sample.latencyMs());
+            long rank = count - count / 20; // ceil(0.95 * count)
+            for (var bin : totals.entrySet()) {
+                rank -= bin.getValue();
+                if (rank <= 0) {
+                    return bin.getKey();
+                }
             }
-            values.sort(Comparator.naturalOrder());
-            int index = Math.max(0, (int) Math.ceil(values.size() * 0.95d) - 1);
-            return values.get(index);
+            return 0;
         }
 
-        private void prune(Instant checkedAt) {
-            Instant cutoff = checkedAt.minus(LATENCY_WINDOW);
-            while (!samples.isEmpty() && samples.peekFirst().observedAt().isBefore(cutoff)) {
-                samples.removeFirst();
+        private void expireBefore(long second) {
+            countsBySecond.headMap(second - LATENCY_WINDOW.toSeconds(), true).clear();
+        }
+
+        private static long bucket(long millis) {
+            // Keep millisecond precision up to 4095 ms. Beyond that, retain 128
+            // bins per power of two to bound memory even with extreme clock skew.
+            if (millis < 4096) {
+                return millis;
             }
+            long width = Long.highestOneBit(millis) / 128;
+            return millis - millis % width;
         }
     }
 
@@ -331,6 +342,4 @@ public class SystemStatusService {
         }
     }
 
-    private record LatencySample(Instant observedAt, long latencyMs) {
-    }
 }

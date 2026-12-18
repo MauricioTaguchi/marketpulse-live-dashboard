@@ -187,8 +187,10 @@ export interface AnalyticalKpis {
   realizedVolatility1hPercent: number | null;
   volatilityCoverageComplete: boolean;
   aggressionImbalance5mPercent: number | null;
-  aggressionNotional5m: number;
-  tradeCount5m: number;
+  volatilityAsOf: string | null;
+  tradeWindowTruncated: boolean;
+  aggressionNotional5m: number | null;
+  tradeCount5m: number | null;
   vwap5m: number | null;
   computedAt: string;
 }

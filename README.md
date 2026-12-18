@@ -12,17 +12,23 @@ I built MarketPulse to check both from the same dashboard. **Overview** shows on
 
 ### With the Java service
 
-From the repository root, run the following in Bash with Docker Compose v2. The demo profile uses a simulated feed and exercises the same REST and WebSocket interfaces as the live profile.
+For a **new local installation**, run these commands from the project root with Docker Compose v2, Make and OpenSSL. The demo uses a simulated feed through the same REST and WebSocket interfaces as the live profile.
 
 ```bash
+make init
+docker compose config --quiet
 SPRING_PROFILES_ACTIVE=demo docker compose up --build --wait
 ```
+
+Run `make init` once. It creates a private, Git-ignored `.env` with a random PostgreSQL user, password and Compose project name. The project name keeps the new volumes separate. The command refuses to overwrite an existing file. Keep it private and use `docker compose config --quiet` for validation to avoid printing resolved values.
+
+**Existing installation.** Skip `make init`. Keep the original project name and volumes. Set `DATABASE_USERNAME` and `DATABASE_PASSWORD` to their existing values through your local environment or secret manager. Changing these settings does not rotate the password of an initialized PostgreSQL volume. Check that neither variable is overridden in the shell. Set both forecast history settings to at least 300 if your local overrides are older. When running the JAR directly, supply both database variables in the process environment.
 
 Open [the dashboard](http://localhost:3000) and check the source above the metrics. To inspect what the server sends, open the [BTC/USDT snapshot](http://localhost:8080/api/v1/markets/BTCUSDT/snapshot) and [pipeline status](http://localhost:8080/api/v1/system/status).
 
 Select **Pipeline** and change the chart from **15m** to **1h**. The chart shows the history collected so far. Changing the time range leaves the calculation windows intact. Throughput counts incoming events over ten seconds. The p95 latency measures the delay from the source timestamp to arrival at the server over the last five minutes. Browser rendering adds time beyond that measurement.
 
-To use **public Binance Spot data**, run the following command. Compose defaults to `live` when no profile is set. Availability depends on network access to Binance. No API key is required.
+To use **public Binance Spot data**, run the following command. The generated configuration defaults to `demo`. The command below overrides that setting for this run. Availability depends on network access to Binance. No API key is required.
 
 ```bash
 SPRING_PROFILES_ACTIVE=live docker compose up --build --wait
@@ -55,8 +61,9 @@ For example, if the ETH snapshot is already at version 12, a queued ETH update a
 ## Scope and limits
 
 - The dashboard is read-only. Prices and 24-hour quote volume are in USDT. Only one-minute market candles are available.
-- The [experimental forecasts](docs/forecasting.md) use closed candles to estimate prices 15 and 60 minutes ahead. By default, they need at least 180 consecutive candles and report stale data after three minutes. Set `FORECAST_ENABLED=false` to turn off server forecasts.
+- The [experimental forecasts](docs/forecasting.md) use closed candles to estimate prices 15 and 60 minutes ahead. By default, they need at least 300 consecutive candles and report stale data after three minutes. Set `FORECAST_ENABLED=false` to turn off server forecasts.
 - The 80% interval is an empirical target. Future coverage can differ from the historical results. This project is for studying market data and offers no investment advice.
+- If a five-minute window exceeds 50,000 trades, the dashboard hides the partial totals until coverage recovers. The volatility panel shows the latest closing time in UTC.
 - The built-in STOMP broker runs on a single application instance. See [API endpoints and topics](docs/architecture.md#core-contracts) for the integration details.
 
 ## Tests and build

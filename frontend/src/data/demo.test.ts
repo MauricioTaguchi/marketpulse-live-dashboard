@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Candle, LiveEnvelope } from "../types/market";
+import type { Candle, LiveEnvelope, PipelineSnapshot } from "../types/market";
 import { createDemoSnapshot, startDemoStream } from "./demo";
 
 describe("demo stream", () => {
@@ -30,6 +30,22 @@ describe("demo stream", () => {
       closed: false,
     });
     expect(candles[1]?.sequence).toBeGreaterThan(candles[0]?.sequence ?? 0);
+  });
+
+  it("retains an hour of pipeline history through a full rollover", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-31T12:00:00Z"));
+    let history: PipelineSnapshot["history"] = [];
+    const stop = startDemoStream("BTCUSDT", "1m", (event) => {
+      if (event.eventType === "PIPELINE") history = (event.payload as PipelineSnapshot).history;
+    });
+    for (const elapsed of [360_000, 3_600_000]) {
+      vi.advanceTimersByTime(elapsed);
+      expect(history).toHaveLength(361);
+      expect(Date.parse(history[0].time)).toBe(Date.now() - 3_600_000);
+      expect(Date.parse(history.at(-1)!.time)).toBe(Date.now());
+    }
+    stop();
   });
 
   it("uses the selected market price consistently in the watchlist", () => {

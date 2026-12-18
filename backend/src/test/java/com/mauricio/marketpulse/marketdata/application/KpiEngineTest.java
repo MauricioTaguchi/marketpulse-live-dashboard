@@ -91,6 +91,24 @@ class KpiEngineTest {
     }
 
     @Test
+    void coverageExpiresAtTheNextMinuteAndReportsTheLastActualClose() {
+        MarketSnapshot market = snapshot(BigDecimal.TEN, BigDecimal.TEN);
+        List<CandleEvent> candles = consecutiveCandles(61);
+        Instant close = BASE_TIME.minusMillis(1);
+        KpiSnapshot fresh = engine.compute(market, candles, List.of(), BASE_TIME.plusSeconds(59));
+        assertTrue(fresh.volatilityCoverageComplete());
+        assertEquals(close, fresh.volatilityAsOf());
+        for (long minutes : List.of(1L, 119L)) {
+            KpiSnapshot stale = engine.compute(market, candles, List.of(), BASE_TIME.plusSeconds(minutes * 60));
+            assertFalse(stale.volatilityCoverageComplete());
+            assertNull(stale.realizedVolatility1hPercent());
+            assertEquals(close, stale.volatilityAsOf());
+        }
+        assertFalse(engine.compute(market, candles, List.of(), BASE_TIME.minusSeconds(1))
+                .volatilityCoverageComplete());
+    }
+
+    @Test
     void returnsUnavailableValuesForInvalidDenominators() {
         MarketSnapshot invalid = snapshot(BigDecimal.ZERO, BigDecimal.ZERO);
         KpiSnapshot result = engine.compute(invalid, List.of(), List.of(), BASE_TIME);
@@ -137,7 +155,7 @@ class KpiEngineTest {
     }
 
     private static CandleEvent candle(int minute, BigDecimal close, boolean closed, String interval) {
-        Instant openTime = BASE_TIME.minus(2, ChronoUnit.HOURS).plus(minute, ChronoUnit.MINUTES);
+        Instant openTime = BASE_TIME.minus(61, ChronoUnit.MINUTES).plus(minute, ChronoUnit.MINUTES);
         return new CandleEvent(
                 "BINANCE",
                 "BTCUSDT",

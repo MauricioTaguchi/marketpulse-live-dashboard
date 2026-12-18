@@ -39,6 +39,18 @@ export function useMarketStream(
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // Only a market update accepted by the reducer refreshes the watchdog.
+  // A replay, telemetry or an update for another pair can leave the feed stale.
+  useEffect(() => {
+    if (!snapshotReadyRef.current) return;
+    lastMessageAtRef.current = Date.now();
+    if (stateRef.current.connection === "STALE") {
+      setState((current) =>
+        current.connection === "STALE" ? withConnectionState(current, "LIVE") : current,
+      );
+    }
+  }, [state.ticker, state.candles, state.trades]);
+
   useEffect(() => {
     let active = true;
     let usingDemo = false;
@@ -55,6 +67,12 @@ export function useMarketStream(
     lastMessageAtRef.current = Date.now();
     setState(seedState(symbol, interval));
 
+    function flush() {
+      if (!active || usingDemo || !snapshotReadyRef.current || queueRef.current.length === 0) return;
+      const batch = queueRef.current.splice(0);
+      setState((current) => batch.reduce(applyLiveEnvelope, current));
+    }
+
     const pushLiveEvent = (event: LiveEnvelope) => {
       if (!active) return;
       const queue = queueRef.current;
@@ -62,15 +80,7 @@ export function useMarketStream(
       if (queue.length > runtimeConfig.liveQueueLimit) {
         queue.splice(0, queue.length - runtimeConfig.liveQueueLimit);
       }
-      if (["TICKER", "CANDLE", "TRADE"].includes(event.eventType)
-        && (!event.provider || event.provider === stateRef.current.provider)) {
-        lastMessageAtRef.current = Date.now();
-        if (!usingDemo && snapshotReadyRef.current) {
-          setState((current) =>
-            current.connection === "STALE" ? withConnectionState(current, "LIVE") : current,
-          );
-        }
-      }
+      if (stateRef.current.connection === "STALE") flush();
     };
 
     const pushDemoEvent = (event: LiveEnvelope) => {
@@ -193,16 +203,7 @@ export function useMarketStream(
       });
     }
 
-    const flushTimer = window.setInterval(() => {
-      if (
-        !active
-        || usingDemo
-        || !snapshotReadyRef.current
-        || queueRef.current.length === 0
-      ) return;
-      const batch = queueRef.current.splice(0);
-      setState((current) => batch.reduce(applyLiveEnvelope, current));
-    }, 120);
+    const flushTimer = window.setInterval(flush, 120);
 
     const staleTimer = window.setInterval(() => {
       if (!active || usingDemo || !snapshotReadyRef.current) return;

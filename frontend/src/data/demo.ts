@@ -217,10 +217,13 @@ function createDemoForecast(
   };
 }
 
+const PIPELINE_SAMPLE_MS = 10_000;
+const PIPELINE_POINTS = INTERVAL_MS["1h"] / PIPELINE_SAMPLE_MS + 1;
+
 function createPipeline(now: number): PipelineSnapshot {
   const lastEvent = new Date(now).toISOString();
-  const history = Array.from({ length: 361 }, (_, index) => {
-    const time = now - (360 - index) * 10_000;
+  const history = Array.from({ length: PIPELINE_POINTS }, (_, index) => {
+    const time = now - (PIPELINE_POINTS - 1 - index) * PIPELINE_SAMPLE_MS;
     const pulse = Math.sin(index / 7) * 76 + Math.cos(index / 3.7) * 38;
     const latencyPulse = Math.max(0, Math.sin(index / 9) * 3 + (index === 68 ? 34 : 0));
     return {
@@ -315,6 +318,8 @@ export function createDemoSnapshot(
       ...demoSpread(price),
       realizedVolatility1hPercent: 0.72,
       volatilityCoverageComplete: true,
+      volatilityAsOf: candles.at(-2)?.closeTime ?? null,
+      tradeWindowTruncated: false,
       aggressionImbalance5mPercent: 11.42,
       aggressionNotional5m: 18_234_567.2,
       tradeCount5m: 8_421,
@@ -440,6 +445,7 @@ export function startDemoStream(
       emittedAt: now.toISOString(),
       payload: {
         ...initial.kpis,
+        volatilityAsOf: new Date(nextOpenTime - 1).toISOString(),
         ...demoSpread(price),
         sequence: kpiVersion,
         return24hPercent: ticker.priceChangePercent24h,
@@ -462,15 +468,19 @@ export function startDemoStream(
     }
 
     pipelineVersion += 1;
-    pipelineHistory = boundedAppend(
-      pipelineHistory,
-      {
-        time: now.toISOString(),
-        throughput: 1_220 + Math.sin(tick / 4) * 28,
-        latencyP95Ms: ticker.latencyMs,
-      },
-      361,
-    );
+    // Sample history at the same cadence as the seeded hour. The live
+    // counters below still refresh every second.
+    if (now.getTime() - Date.parse(pipelineHistory.at(-1)!.time) >= PIPELINE_SAMPLE_MS) {
+      pipelineHistory = boundedAppend(
+        pipelineHistory,
+        {
+          time: now.toISOString(),
+          throughput: 1_220 + Math.sin(tick / 4) * 28,
+          latencyP95Ms: ticker.latencyMs,
+        },
+        PIPELINE_POINTS,
+      );
+    }
     const pipeline = {
       ...initial.pipeline,
       sequence: pipelineVersion,

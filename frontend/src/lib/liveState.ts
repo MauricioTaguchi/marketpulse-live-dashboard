@@ -42,6 +42,8 @@ function canReplaceCandle(current: Candle, incoming: Candle): boolean {
 function upsertCandle(candles: Candle[], incoming: Candle): Candle[] {
   const index = candles.findIndex((candle) => candle.openTime === incoming.openTime);
   if (index === -1) {
+    if (candles.length >= runtimeConfig.candleLimit
+        && Date.parse(incoming.openTime) < Date.parse(candles[0].openTime)) return candles;
     return [...candles, incoming]
       .sort((left, right) => new Date(left.openTime).getTime() - new Date(right.openTime).getTime())
       .slice(-runtimeConfig.candleLimit);
@@ -216,13 +218,21 @@ export function applyLiveEnvelope(
       if (ticker.symbol !== state.ticker.symbol) return state;
       return { ...base, ticker, watchlist: updateWatchlist(state.watchlist, ticker) };
     }
-    case "CANDLE":
-      return { ...base, candles: upsertCandle(state.candles, envelope.payload as Candle) };
-    case "TRADE":
-      return {
-        ...base,
-        trades: boundedPrepend(state.trades, envelope.payload as Trade, runtimeConfig.tradeLimit),
-      };
+    case "CANDLE": {
+      const candle = envelope.payload as Candle;
+      if (candle.symbol !== state.ticker.symbol) return state;
+      const candles = upsertCandle(state.candles, candle);
+      if (candles === state.candles) return { ...state, versions: base.versions };
+      return { ...base, candles };
+    }
+    case "TRADE": {
+      const trade = envelope.payload as Trade;
+      if (trade.symbol !== state.ticker.symbol) return state;
+      if (state.trades.some((item) => item.tradeId === trade.tradeId && item.eventTime === trade.eventTime)) {
+        return { ...state, versions: base.versions };
+      }
+      return { ...base, trades: boundedPrepend(state.trades, trade, runtimeConfig.tradeLimit) };
+    }
     case "KPI":
       return { ...base, kpis: envelope.payload as LiveDashboardState["kpis"] };
     case "PIPELINE": {

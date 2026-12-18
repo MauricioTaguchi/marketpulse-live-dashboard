@@ -3,9 +3,6 @@ spring:
     activate:
       on-profile: demo
 
-marketpulse:
-  bootstrap-limit: 120
-
 logging:
   level:
     com.mauricio.marketpulse.marketdata.infrastructure.demo: INFO

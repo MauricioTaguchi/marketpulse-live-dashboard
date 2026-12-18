@@ -129,7 +129,8 @@ public final class KpiService {
                 input.marketSnapshot(),
                 input.candles(),
                 input.trades(),
-                asOf
+                asOf,
+                input.tradeWindowTruncated()
         ));
     }
 
@@ -206,7 +207,8 @@ public final class KpiService {
     private record WindowSnapshot(
             MarketSnapshot marketSnapshot,
             List<CandleEvent> candles,
-            List<TradeEvent> trades
+            List<TradeEvent> trades,
+            boolean tradeWindowTruncated
     ) {
     }
 
@@ -224,6 +226,7 @@ public final class KpiService {
                 new PriorityQueue<>(TRADE_EVENT_TIME_ORDER);
         private MarketSnapshot snapshot;
         private Instant watermark;
+        private Instant latestCapacityEviction;
 
         private MarketWindow(int maxCandles, int maxTrades, Instant initialWatermark) {
             this.maxCandles = maxCandles;
@@ -269,10 +272,14 @@ public final class KpiService {
 
         private synchronized WindowSnapshot snapshot(Instant asOf) {
             advanceTo(asOf);
+            // An evicted trade matters until the exclusive lower bound passes it.
+            boolean truncated = latestCapacityEviction != null
+                    && latestCapacityEviction.isAfter(asOf.minus(KpiEngine.TRADE_WINDOW));
             return new WindowSnapshot(
                     snapshot,
                     List.copyOf(candles.values()),
-                    List.copyOf(tradesById.values())
+                    truncated ? List.of() : List.copyOf(tradesById.values()),
+                    truncated
             );
         }
 
@@ -292,6 +299,9 @@ public final class KpiService {
             while (tradesById.size() > maxTrades) {
                 TradeEvent oldest = tradesByEventTime.remove();
                 tradesById.remove(oldest.tradeId(), oldest);
+                if (latestCapacityEviction == null || oldest.sourceEventTime().isAfter(latestCapacityEviction)) {
+                    latestCapacityEviction = oldest.sourceEventTime();
+                }
             }
         }
 

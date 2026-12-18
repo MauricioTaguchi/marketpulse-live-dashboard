@@ -27,12 +27,12 @@ class ForecastEngineTest {
 
     @Test
     void producesBothHorizonsAndSelectsEwmaWhenItStrictlyBeatsRandomWalk() {
-        ForecastSnapshot result = forecast(trendingCandles(240, 0.0005d), NOW);
+        ForecastSnapshot result = forecast(trendingCandles(360, 0.0005d), NOW);
 
         assertEquals(ForecastStatus.READY, result.status());
         assertEquals(2, result.forecasts().size());
         assertEquals(new BigDecimal("100.00000000"), result.dataQuality().coveragePercent());
-        assertEquals(240, result.dataQuality().consecutiveCandles());
+        assertEquals(360, result.dataQuality().consecutiveCandles());
         assertFalse(result.validUntil().isBefore(result.generatedAt()));
 
         ForecastPoint shortForecast = result.forecasts().get(0);
@@ -61,7 +61,7 @@ class ForecastEngineTest {
 
     @Test
     void fallsBackToNaiveRandomWalkUnlessEwmaMaeIsStrictlyLower() {
-        ForecastSnapshot result = forecast(trendingCandles(200, 0.0d), NOW);
+        ForecastSnapshot result = forecast(trendingCandles(300, 0.0d), NOW);
 
         assertEquals(ForecastStatus.READY, result.status());
         assertTrue(result.forecasts().stream()
@@ -73,7 +73,7 @@ class ForecastEngineTest {
     @Test
     void scoresCalibratedPointAndDisplayedProbabilityLabelOnUntouchedHoldout() {
         double minuteReturn = 0.00005d;
-        List<CandleEvent> candles = trendingCandles(180, minuteReturn);
+        List<CandleEvent> candles = trendingCandles(300, minuteReturn);
 
         ForecastPoint point = forecast(candles, NOW).forecasts().stream()
                 .filter(candidate -> candidate.horizonMinutes() == 60)
@@ -109,9 +109,10 @@ class ForecastEngineTest {
                 .findFirst()
                 .orElseThrow();
         List<RawSample> samples = rawSamples(candles, 60);
-        int third = samples.size() / 3;
-        List<RawSample> calibration = samples.subList(third, 2 * third);
-        List<RawSample> holdout = samples.subList(2 * third, samples.size());
+        // For 360 prices the 60-minute origins start at index 60. Calibrate
+        // with origins 160..199 (targets 220..259), then score 260..299.
+        List<RawSample> calibration = samples.subList(100, 140);
+        List<RawSample> holdout = samples.subList(200, 240);
         List<Double> calibrationResiduals = sortedResiduals(
                 calibration,
                 point.selectedModel()
@@ -161,6 +162,34 @@ class ForecastEngineTest {
     }
 
     @Test
+    void withholdsMetricsUntilThereIsRoomForTwoGapsAndThreeValidationBlocks() {
+        for (int count : List.of(180, 299)) {
+            ForecastSnapshot result = forecast(trendingCandles(count, 0), NOW);
+            assertEquals(ForecastStatus.INSUFFICIENT_DATA, result.status());
+            assertTrue(result.forecasts().isEmpty());
+        }
+    }
+
+    @Test
+    void pricesUnseenAtEveryHoldoutOriginCannotChangeTheSixtyMinuteBacktest() {
+        List<CandleEvent> flat = trendingCandles(300, 0);
+        List<CandleEvent> shifted = new ArrayList<>(flat);
+        // Holdout origins 220..239 have targets 280..299. In between, 240..279
+        // cannot be used for model selection, calibration or holdout scoring.
+        for (int i = 240; i < 280; i++) {
+            CandleEvent original = flat.get(i);
+            shifted.set(i, copy(original, "BTCUSDT", original.openTime(), true,
+                    BigDecimal.valueOf(110), i));
+        }
+        ForecastPoint before = forecast(flat, NOW).forecasts().get(1);
+        ForecastPoint after = forecast(shifted, NOW).forecasts().get(1);
+        assertEquals(60, before.horizonMinutes());
+        assertEquals(20, before.backtest().samples());
+        assertEquals(before.selectedModel(), after.selectedModel());
+        assertEquals(before.backtest(), after.backtest());
+    }
+
+    @Test
     void winsorizesOutliersAndCapsRawDriftBeforeCalibration() {
         List<Double> clean = new ArrayList<>();
         for (int index = 0; index < 100; index++) {
@@ -194,20 +223,20 @@ class ForecastEngineTest {
     @Test
     void rejectsEarlierHistoryWhenTheLatestSuffixContainsTooFewConsecutiveCandles() {
         List<CandleEvent> history = new ArrayList<>();
-        history.addAll(candlesEndingAt(30, NOW.minusSeconds(180L * 60), 0.0002d));
-        history.addAll(candlesEndingAt(179, NOW, 0.0002d));
+        history.addAll(candlesEndingAt(30, NOW.minusSeconds(300L * 60), 0.0002d));
+        history.addAll(candlesEndingAt(299, NOW, 0.0002d));
 
         ForecastSnapshot result = forecast(history, NOW);
 
         assertEquals(ForecastStatus.INSUFFICIENT_DATA, result.status());
-        assertEquals(209, result.dataQuality().closedCandlesUsed());
-        assertEquals(179, result.dataQuality().consecutiveCandles());
+        assertEquals(329, result.dataQuality().closedCandlesUsed());
+        assertEquals(299, result.dataQuality().consecutiveCandles());
         assertTrue(result.forecasts().isEmpty());
     }
 
     @Test
     void reportsStaleDataWithoutPublishingForecastPoints() {
-        List<CandleEvent> stale = candlesEndingAt(180, NOW.minus(Duration.ofMinutes(10)), 0.0002d);
+        List<CandleEvent> stale = candlesEndingAt(300, NOW.minus(Duration.ofMinutes(10)), 0.0002d);
 
         ForecastSnapshot result = forecast(stale, NOW);
 
@@ -221,14 +250,14 @@ class ForecastEngineTest {
     void usesExactAgeAtTheFreshnessBoundary() {
         ForecastSnapshot exactlyFresh = forecast(
                 candlesEndingAt(
-                        180,
+                        300,
                         NOW.minus(Duration.ofMinutes(3)).plusMillis(1),
                         0.0002d
                 ),
                 NOW
         );
         ForecastSnapshot oneMillisecondStale = forecast(
-                candlesEndingAt(180, NOW.minus(Duration.ofMinutes(3)), 0.0002d),
+                candlesEndingAt(300, NOW.minus(Duration.ofMinutes(3)), 0.0002d),
                 NOW
         );
 
@@ -240,7 +269,7 @@ class ForecastEngineTest {
 
     @Test
     void ignoresFuturePartialWrongMarketAndInvalidPriceCandles() {
-        List<CandleEvent> candles = new ArrayList<>(trendingCandles(180, 0.0002d));
+        List<CandleEvent> candles = new ArrayList<>(trendingCandles(300, 0.0002d));
         CandleEvent latest = candles.get(candles.size() - 1);
         candles.add(copy(latest, "ETHUSDT", latest.openTime(), true, BigDecimal.TEN, 50_000));
         candles.add(copy(latest, "BTCUSDT", latest.openTime().plusSeconds(60), false,
@@ -253,8 +282,8 @@ class ForecastEngineTest {
         ForecastSnapshot result = forecast(candles, NOW);
 
         assertEquals(ForecastStatus.READY, result.status());
-        assertEquals(180, result.dataQuality().closedCandlesUsed());
-        assertEquals(180, result.dataQuality().consecutiveCandles());
+        assertEquals(300, result.dataQuality().closedCandlesUsed());
+        assertEquals(300, result.dataQuality().consecutiveCandles());
     }
 
     @Test
@@ -315,11 +344,11 @@ class ForecastEngineTest {
     }
 
     private static List<CandleEvent> regimeShiftCandles() {
-        List<Double> minuteReturns = new ArrayList<>(239);
-        for (int index = 0; index < 239; index++) {
-            if (index < 160) {
+        List<Double> minuteReturns = new ArrayList<>(359);
+        for (int index = 0; index < 359; index++) {
+            if (index < 220) {
                 minuteReturns.add(0.0004d);
-            } else if (index < 200) {
+            } else if (index < 260) {
                 minuteReturns.add(0.002d);
             } else {
                 minuteReturns.add(-0.001d);
