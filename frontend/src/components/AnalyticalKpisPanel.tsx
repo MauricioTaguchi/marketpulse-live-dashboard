@@ -39,7 +39,7 @@ export const AnalyticalKpisPanel = memo(function AnalyticalKpisPanel({
         </div>
         <div>
           <dt title="Relative difference between the best ask and bid, in basis points">Spread</dt>
-          <dd>{`${formatDecimal(kpis.spreadBps, 2)} bps`}</dd>
+          <dd>{kpis.spreadBps === null ? "—" : `${formatDecimal(kpis.spreadBps, 2)} bps`}</dd>
         </div>
       </dl>
     </Panel>

@@ -198,6 +198,9 @@ public class RedisHotStateStore implements HotStateStore {
         if (openTimeComparison != 0) {
             return openTimeComparison > 0 ? second : first;
         }
+        if (first.closed() != second.closed()) {
+            return second.closed() ? second : first;
+        }
         return second.sourceEventTime().isAfter(first.sourceEventTime()) ? second : first;
     }
 

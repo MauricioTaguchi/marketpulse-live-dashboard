@@ -27,7 +27,14 @@ class ResizeObserverMock {
 
 vi.stubGlobal("ResizeObserver", ResizeObserverMock);
 
-vi.mock("react-apexcharts", () => ({
+// Chart registration belongs to the browser renderer, which is stubbed in jsdom.
+vi.mock("apexcharts/candlestick", () => ({}));
+vi.mock("apexcharts/bar", () => ({}));
+vi.mock("apexcharts/line", () => ({}));
+vi.mock("apexcharts/features/annotations", () => ({}));
+vi.mock("apexcharts/features/legend", () => ({}));
+vi.mock("apexcharts/features/keyboard", () => ({}));
+vi.mock("react-apexcharts/core", () => ({
   default: ({ type }: { type: string }) =>
     React.createElement("div", { "data-testid": `apex-${type}`, role: "presentation" }),
 }));

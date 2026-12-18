@@ -1,6 +1,9 @@
 import { memo, useMemo } from "react";
 import type { ApexOptions } from "apexcharts";
-import ReactApexChart from "react-apexcharts";
+import ReactApexChart from "react-apexcharts/core";
+import "apexcharts/line";
+import "apexcharts/features/legend";
+import "apexcharts/features/keyboard";
 import { formatDecimal, formatInteger, INTERVAL_LABEL } from "../lib/format";
 import type { ChartInterval, PipelinePoint, Theme } from "../types/market";
 import { ExpandIcon } from "./icons";

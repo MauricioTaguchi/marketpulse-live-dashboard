@@ -1392,9 +1392,11 @@ a:focus-visible,
   .connection { min-width: 20px; }
   .app-nav--mobile .app-nav__item { min-width: 120px; }
   .market-chart-panel .panel__header { align-items: flex-start; flex-direction: column; }
-  .market-chart-panel .chart-actions { width: 100%; justify-content: flex-end; }
-  .interval-control { flex: 1; }
+  .chart-actions { width: 100%; justify-content: flex-end; }
+  .interval-control { flex: 1; height: 44px; }
+  .chart-expand { width: 44px; height: 44px; }
   .interval-control button { min-width: 0; flex: 1; }
+  .analytical-kpis dt { white-space: normal; }
   .market-chart-panel { min-height: 610px; }
   .price-chart { height: 350px; }
   .ohlc-row { min-height: 56px; }

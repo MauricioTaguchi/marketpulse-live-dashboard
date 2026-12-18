@@ -115,6 +115,31 @@ describe("live state", () => {
     expect(times).toEqual([...times].sort((left, right) => left - right));
   });
 
+  it("compares open candle updates by trade ID and source time before the topic sequence", () => {
+    const snapshot = createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12));
+    const current = {
+      ...snapshot.candles.at(-1)!, sequence: 0, lastTradeId: 42,
+      sourceEventTime: "2026-08-31T12:00:05Z", close: 100,
+    };
+    const update = (sequence: number, lastTradeId: number, second: number, close: number) => ({
+      sequence, eventType: "CANDLE" as const,
+      emittedAt: "2026-08-31T12:00:06Z",
+      payload: {
+        ...current, sequence, lastTradeId, close,
+        sourceEventTime: new Date(Date.UTC(2026, 7, 31, 12, 0, second)).toISOString(),
+      },
+    });
+
+    const merged = mergeQueuedEvents({ ...snapshot, candles: [current] }, [
+      update(10, 41, 6, 95),
+      update(11, 42, 4, 96),
+    ]);
+    expect(merged.candles).toEqual([current]);
+    expect(merged.versions.CANDLE).toBe(11);
+    const newer = applyLiveEnvelope(merged, update(12, 43, 7, 102));
+    expect(newer.candles[0].close).toBe(102);
+  });
+
   it("does not advance market time with KPI or telemetry events", () => {
     const snapshot = createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12));
     const initial = stateFromSnapshot({

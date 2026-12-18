@@ -23,8 +23,8 @@ interface RawMarketSnapshot {
   symbol: string;
   version: number;
   lastPrice: number;
-  bidPrice?: number;
-  askPrice?: number;
+  bidPrice?: number | null;
+  askPrice?: number | null;
   openPrice24h: number;
   priceChange?: number;
   priceChangePercent: number;
@@ -65,6 +65,7 @@ interface RawCandle {
   baseVolume: number;
   closed: boolean;
   lastTradeId?: number;
+  sourceEventTime?: string;
 }
 
 interface RawSystemStatus {
@@ -74,6 +75,7 @@ interface RawSystemStatus {
   redisAvailable?: boolean;
   lastEventAt?: string;
   checkedAt?: string;
+  candleCoverage1h?: number | null;
   streams?: unknown;
 }
 
@@ -344,8 +346,6 @@ export function tickerFromApi(raw: RawMarketSnapshot, symbol: MarketSymbol): Tic
   const eventTime = stringValue(raw.sourceEventTime, new Date().toISOString());
   const updatedAt = stringValue(raw.updatedAt, eventTime);
   const price = numberValue(raw.lastPrice);
-  const bidPrice = numberValue(raw.bidPrice, price);
-  const askPrice = numberValue(raw.askPrice, price);
   return {
     sequence: numberValue(raw.version),
     symbol,
@@ -355,8 +355,8 @@ export function tickerFromApi(raw: RawMarketSnapshot, symbol: MarketSymbol): Tic
     quoteVolume24h: numberValue(raw.quoteVolume24h),
     highPrice24h: numberValue(raw.highPrice24h),
     lowPrice24h: numberValue(raw.lowPrice24h),
-    bidPrice,
-    askPrice,
+    bidPrice: nullableNumber(raw.bidPrice),
+    askPrice: nullableNumber(raw.askPrice),
     latencyMs: Math.max(0, new Date(updatedAt).getTime() - new Date(eventTime).getTime()),
   };
 }
@@ -367,8 +367,11 @@ export function candleFromApi(
   interval: ChartInterval,
   sequence = 0,
 ): Candle {
+  const lastTradeId = nullableNumber(raw.lastTradeId);
   return {
     sequence,
+    lastTradeId: lastTradeId !== null && lastTradeId >= 0 ? lastTradeId : undefined,
+    sourceEventTime: instantValue(raw.sourceEventTime) ?? undefined,
     symbol,
     interval,
     openTime: raw.openTime,
@@ -398,8 +401,8 @@ export function kpisFromApi(
   return {
     sequence: Math.max(0, sequence),
     return24hPercent: numberValue(raw?.return24hPercent, fallbackReturn24h),
-    spreadAbsolute: numberValue(raw?.spreadAbsolute),
-    spreadBps: numberValue(raw?.spreadBps),
+    spreadAbsolute: nullableNumber(raw?.spreadAbsolute),
+    spreadBps: nullableNumber(raw?.spreadBps),
     realizedVolatility1hPercent: nullableNumber(raw?.realizedVolatility1hPercent),
     volatilityCoverageComplete: Boolean(raw?.volatilityCoverageComplete),
     aggressionImbalance5mPercent: nullableNumber(raw?.aggressionImbalance5mPercent),
@@ -476,7 +479,7 @@ export function pipelineFromApi(
     latencyP95Ms: numberValue(asRecord(raw).latencyP95Ms),
     lastEventAgeSeconds: freshnessSeconds,
     reconnects24h: numberValue(asRecord(raw).reconnects24h),
-    candleCoverage1h: numberValue(asRecord(raw).candleCoverage1h),
+    candleCoverage1h: nullableNumber(raw.candleCoverage1h),
     stages: stageNames,
     history: [],
     streams:
@@ -530,8 +533,7 @@ export async function fetchInitialSnapshot(
     throw new Error("Inconsistent market source. Reloading the snapshot is required.");
   }
   const ticker = tickerFromApi(rawTicker, symbol);
-  // The candle REST endpoint does not expose the topic version. A zero baseline
-  // lets any candle received after the STOMP subscription win the merge.
+  // REST carries a provider cursor, but no STOMP sequence. Keep them separate.
   const candles = rawCandles.map((candle) => candleFromApi(candle, symbol, interval, 0));
   // Each pair has its own version. A buffered event may predate its REST response.
   const watchlistVersions: MarketSnapshot["watchlistVersions"] = {};

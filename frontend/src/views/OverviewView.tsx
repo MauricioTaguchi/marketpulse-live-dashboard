@@ -17,13 +17,15 @@ const MarketChart = lazy(() =>
 export const OverviewView = memo(function OverviewView({ state, symbol, interval, theme, onSymbolChange, onIntervalChange }: { state: LiveDashboardState; symbol: MarketSymbol; interval: ChartInterval; theme: Theme; onSymbolChange: (symbol: MarketSymbol) => void; onIntervalChange: (interval: ChartInterval) => void }) {
   const metrics = useMemo<MetricItem[]>(() => {
     const ticker = state.ticker;
-    const midpoint = (ticker.askPrice + ticker.bidPrice) / 2;
-    const spread = midpoint > 0 ? ((ticker.askPrice - ticker.bidPrice) / midpoint) * 100 : 0;
+    const { bidPrice, askPrice } = ticker;
+    const spread = bidPrice === null || askPrice === null || bidPrice <= 0 || askPrice < bidPrice
+      ? null
+      : 200 * (askPrice - bidPrice) / (askPrice + bidPrice);
     return [
       { label: "Price (USDT)", value: formatPrice(ticker.lastPrice, symbol) },
       { label: "24h change", value: formatPercent(ticker.priceChangePercent24h), tone: ticker.priceChangePercent24h >= 0 ? "positive" : "negative", direction: ticker.priceChangePercent24h >= 0 ? "up" : "down" },
       { label: "24h volume (USDT)", value: formatCompactAmount(ticker.quoteVolume24h) },
-      { label: "Spread", value: `${formatDecimal(spread, 2)}%` },
+      { label: "Spread", value: spread === null ? "—" : `${formatDecimal(spread, 4)}%` },
       { label: "Latency", value: `${formatInteger(ticker.latencyMs)} ms` },
     ];
   }, [state.ticker, symbol]);

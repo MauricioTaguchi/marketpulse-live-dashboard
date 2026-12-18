@@ -164,9 +164,11 @@ clock synchronized and interpret the result with care.
 Coverage_{1h}=100\frac{minutes\ with\ a\ distinct\ closed\ candle}{60}
 \]
 
-Coverage is calculated per observed symbol and aggregated into system status. A
-missing candle is never filled silently. Realized volatility requires 61
-consecutive closes to produce 60 returns and remains in the `insufficient data`
+System coverage counts the distinct completed minutes for each configured
+symbol and divides their sum by 60 times the number of symbols. A pair without
+any closed candles in the last hour contributes zero out of 60, including
+during startup. A missing candle is never filled silently. Realized volatility
+requires 61 consecutive closes to produce 60 returns and remains in the `insufficient data`
 state until that window is complete.
 
 ### Trade-gap rate

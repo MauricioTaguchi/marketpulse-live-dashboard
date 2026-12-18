@@ -24,14 +24,29 @@ export function boundedPrepend<T>(items: readonly T[], item: T, limit: number): 
   return [item, ...items.slice(0, limit - 1)];
 }
 
-function upsertCandle(candles: readonly Candle[], incoming: Candle): Candle[] {
+// REST has no STOMP version. Compare provider fields within the same candle
+// before falling back to the topic sequence used by the local simulator.
+function canReplaceCandle(current: Candle, incoming: Candle): boolean {
+  if (current.closed !== incoming.closed) return incoming.closed;
+  if (current.lastTradeId !== undefined && incoming.lastTradeId !== undefined
+      && current.lastTradeId !== incoming.lastTradeId) {
+    return incoming.lastTradeId > current.lastTradeId;
+  }
+  if (current.sourceEventTime && incoming.sourceEventTime) {
+    const elapsed = Date.parse(incoming.sourceEventTime) - Date.parse(current.sourceEventTime);
+    if (elapsed !== 0) return elapsed > 0;
+  }
+  return incoming.sequence > current.sequence;
+}
+
+function upsertCandle(candles: Candle[], incoming: Candle): Candle[] {
   const index = candles.findIndex((candle) => candle.openTime === incoming.openTime);
   if (index === -1) {
     return [...candles, incoming]
       .sort((left, right) => new Date(left.openTime).getTime() - new Date(right.openTime).getTime())
       .slice(-runtimeConfig.candleLimit);
   }
-  if (candles[index].sequence >= incoming.sequence) return [...candles];
+  if (!canReplaceCandle(candles[index], incoming)) return candles;
   const next = [...candles];
   next[index] = incoming;
   return next;
@@ -187,7 +202,8 @@ export function applyLiveEnvelope(
   const base = {
     ...state,
     sequence: Math.max(state.sequence, envelope.sequence),
-    serverTime: advancesMarketTime ? envelope.emittedAt : state.serverTime,
+    serverTime: advancesMarketTime && Date.parse(envelope.emittedAt) > Date.parse(state.serverTime)
+      ? envelope.emittedAt : state.serverTime,
     versions: {
       ...state.versions,
       [envelope.eventType]: envelope.sequence,
@@ -237,9 +253,7 @@ export function mergeQueuedEvents(
   queued: readonly LiveEnvelope[],
 ): LiveDashboardState {
   const ordered = [...queued].sort((left, right) =>
-    left.emittedAt === right.emittedAt
-      ? left.sequence - right.sequence
-      : left.emittedAt.localeCompare(right.emittedAt),
+    Date.parse(left.emittedAt) - Date.parse(right.emittedAt) || left.sequence - right.sequence,
   );
   return ordered.reduce(applyLiveEnvelope, stateFromSnapshot(snapshot));
 }

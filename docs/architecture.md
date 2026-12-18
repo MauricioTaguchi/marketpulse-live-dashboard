@@ -47,12 +47,17 @@ reconciles the latest window. The browser never calls Binance directly.
    rejects invalid required fields.
 3. The pipeline preserves the upstream `sourceSequence`, maintains monotonic
    versions per topic, records `receivedAt`, and ignores late or duplicate
-   events.
+   events. A live Binance kline requires the last trade ID (`L`). Historical
+   candles without an ID use `-1`, keeping timestamps out of the ID sequence.
+   The opening minute takes precedence so an empty minute can follow a busy one.
 4. Tickers and candles update memory and Redis. Publication to the interface is
    bounded and coalesced so a slow client cannot create an unbounded backlog.
 5. A closed candle is persisted with an idempotent UPSERT. Its checkpoint is
    updated in the same transaction.
 6. The final candle version is published only after the transaction commits.
+   When replaying buffered messages, the browser keeps a closed REST candle
+   closed. Within the same minute and state it compares trade IDs and source
+   timestamps before falling back to the topic sequence.
 7. A forecast REST request calculates on demand. Independently, the scheduled
    publisher recalculates at `FORECAST_REFRESH_INTERVAL` and emits the result
    over STOMP.
