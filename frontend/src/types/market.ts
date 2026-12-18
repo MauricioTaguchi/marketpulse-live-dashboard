@@ -134,7 +134,7 @@ export interface PipelineStage {
   name: string;
   state: HealthState;
   eventsPerSecond: number;
-  lastEvent: string;
+  lastEvent: string | null;
   accumulatedLatencyMs: number;
 }
 
