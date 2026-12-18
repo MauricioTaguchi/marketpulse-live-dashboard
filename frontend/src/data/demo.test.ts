@@ -32,6 +32,43 @@ describe("demo stream", () => {
     expect(candles[1]?.sequence).toBeGreaterThan(candles[0]?.sequence ?? 0);
   });
 
+  it("keeps the local WebSocket idle and advances simulated telemetry across midnight UTC", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-31T23:59:59.500Z"));
+    const initial = createDemoSnapshot("BTCUSDT", "1m").pipeline;
+    let current = initial;
+    const stop = startDemoStream("BTCUSDT", "1m", (event) => {
+      if (event.eventType === "PIPELINE") current = event.payload as PipelineSnapshot;
+    });
+
+    function checkClock(pipeline: PipelineSnapshot, closedMinute: string) {
+      expect(pipeline.persistence.find((metric) => metric.name === "Last confirmed 1m candle")?.value)
+        .toBe(closedMinute);
+      expect(pipeline.stages.find((stage) => stage.id === "socket")).toMatchObject({
+        state: "DOWN", eventsPerSecond: 0, accumulatedLatencyMs: 0, lastEvent: null,
+      });
+      const latest = Date.now() - pipeline.lastEventAgeSeconds * 1_000;
+      expect(Date.parse(pipeline.stages.at(-1)!.lastEvent!)).toBe(latest);
+      expect(Math.max(...pipeline.streams.map((stream) => Date.parse(stream.lastEvent)))).toBe(latest);
+      for (const stream of pipeline.streams) {
+        expect(Date.now() - Date.parse(stream.lastEvent)).toBe(stream.freshnessSeconds * 1_000);
+      }
+      for (const stage of pipeline.stages) {
+        if (stage.lastEvent !== null) expect(Date.parse(stage.lastEvent)).toBeLessThanOrEqual(Date.now());
+      }
+    }
+
+    checkClock(initial, "23:58 (UTC)");
+    vi.advanceTimersByTime(1_000);
+    checkClock(current, "23:59 (UTC)");
+    vi.advanceTimersByTime(60_000);
+    stop();
+    checkClock(current, "00:00 (UTC)");
+    current.streams.forEach((stream, index) => {
+      expect(stream.receivedEvents).toBeGreaterThan(initial.streams[index].receivedEvents);
+    });
+  });
+
   it("retains an hour of pipeline history through a full rollover", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-31T12:00:00Z"));

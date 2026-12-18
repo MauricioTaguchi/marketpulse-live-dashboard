@@ -22,13 +22,15 @@ export const PipelineFlow = memo(function PipelineFlow({ pipeline, variant = "ov
                   <StageIcon stage={stage.id} className={`stage-card__icon stage-card__icon--${stage.id}`} />
                   <div>
                     <h3>{stage.name}</h3>
-                    <HealthBadge state={stage.state} />
+                    {stage.id === "socket" && stage.state === "DOWN" && stage.lastEvent === null
+                      ? <span className="health-badge">Not connected</span>
+                      : <HealthBadge state={stage.state} />}
                   </div>
                 </div>
                 <dl className="stage-card__metrics">
                   <div><dt>Events/s</dt><dd>{stage.eventsPerSecond > 0 ? formatInteger(stage.eventsPerSecond) : "—"}</dd></div>
                   {variant === "overview" ? (
-                    <div><dt>Last event</dt><dd>{formatTime(stage.lastEvent, true)}</dd></div>
+                    <div><dt>Last event</dt><dd>{stage.lastEvent ? formatTime(stage.lastEvent, true) : "—"}</dd></div>
                   ) : (
                     <div><dt>Accum. latency</dt><dd>{stage.accumulatedLatencyMs > 0 ? `${formatInteger(stage.accumulatedLatencyMs)} ms` : "—"}</dd></div>
                   )}
@@ -42,7 +44,7 @@ export const PipelineFlow = memo(function PipelineFlow({ pipeline, variant = "ov
       {variant === "overview" ? (
         <div className="pipeline-summary">
           <div><span>Current pipeline rate</span><strong className="positive">{pipeline.throughput > 0 ? `${formatInteger(pipeline.throughput)} events/s` : "—"}</strong></div>
-          <div><span>Last observed event</span><strong>{lastStage ? formatTime(lastStage.lastEvent, true) : "—"}</strong></div>
+          <div><span>Last observed event</span><strong>{lastStage?.lastEvent ? formatTime(lastStage.lastEvent, true) : "—"}</strong></div>
           <div><span>Ingestion latency p95</span><strong className="positive">{pipeline.latencyP95Ms > 0 ? `${formatInteger(pipeline.latencyP95Ms)} ms` : "—"}</strong></div>
         </div>
       ) : null}

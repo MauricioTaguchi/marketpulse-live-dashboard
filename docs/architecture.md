@@ -37,8 +37,11 @@ One combined WebSocket connection consumes the following streams per symbol:
   rolling 24-hour window;
 - `<symbol>@kline_1m`: partial and closed one-minute candles.
 
-The REST endpoint `/api/v3/klines` provides the initial history and periodically
-reconciles the latest window. The browser never calls Binance directly.
+The server uses `/api/v3/klines` for startup and periodic reconciliation.
+It sets the inclusive `endTime` to the final millisecond of the last complete
+UTC minute before sending each request. This keeps the open candle out of the
+history limit, even if the response arrives in the next minute. The browser
+never calls Binance directly.
 
 ## Event flow
 
@@ -71,6 +74,10 @@ reconciles the latest window. The browser never calls Binance directly.
 | Memory | Latest state and local degradation fallback | Durability |
 | Redis | Snapshots, current candle, and TTLs | Source of truth |
 | PostgreSQL | Closed candles and checkpoints | Persisting every tick |
+
+The active profile selects the Redis namespace before the first feed event.
+The in-memory cache and Redis reader check the provider and symbol, plus the
+interval for candles, so a restart in demo mode cannot reuse live prices.
 
 An expired Redis key means the data is unavailable; it never means the price is
 zero. If Redis fails, the live path uses local state and candles continue to be

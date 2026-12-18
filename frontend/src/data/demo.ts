@@ -220,8 +220,52 @@ function createDemoForecast(
 const PIPELINE_SAMPLE_MS = 10_000;
 const PIPELINE_POINTS = INTERVAL_MS["1h"] / PIPELINE_SAMPLE_MS + 1;
 
+// The browser generates the local feed. Other stage metrics are simulated,
+// but the WebSocket has no connection and therefore no events or latency.
+function demoTelemetry(now: number, tick: number, throughput: number, lastEventAgeSeconds: number) {
+  const latest = now - lastEventAgeSeconds * 1_000;
+  const closedMinute = new Date(now - INTERVAL_MS["1m"]).toISOString().slice(11, 16);
+  const stages = [
+    ["source", "Simulator", 17, 12],
+    ["backend", "Spring Boot", 10, 28],
+    ["cache", "Redis", 8, 3],
+    ["database", "PostgreSQL", 6, 18],
+    ["socket", "WebSocket", 0, 0],
+    ["client", "React", 0, 4],
+  ] as const;
+
+  return {
+    throughput,
+    lastEventAgeSeconds,
+    stages: stages.map(([id, name, extraEvents, accumulatedLatencyMs], index) => ({
+      id,
+      name,
+      state: id === "socket" ? "DOWN" : "HEALTHY",
+      eventsPerSecond: id === "socket" ? 0 : throughput + extraEvents,
+      lastEvent: id === "socket" ? null : new Date(latest - (stages.length - 1 - index) * 3).toISOString(),
+      accumulatedLatencyMs,
+    })),
+    streams: [
+      { name: "Trades", lagMs: 100, receivedEvents: 1_104_228 },
+      { name: "Ticker 24h", lagMs: 0, receivedEvents: 86_312 },
+      { name: "1m candles", lagMs: 300, receivedEvents: 16_457 },
+    ].map(({ name, lagMs, receivedEvents }) => ({
+      name,
+      state: "HEALTHY",
+      freshnessSeconds: (now - latest + lagMs) / 1_000,
+      lastEvent: new Date(latest - lagMs).toISOString(),
+      receivedEvents: receivedEvents + tick,
+    })),
+    persistence: [
+      { name: "Last confirmed 1m candle", value: `${closedMinute} (UTC)` },
+      { name: "PostgreSQL write latency (p95)", value: "18 ms" },
+      { name: "Redis cache hit rate", value: "99.72%" },
+      { name: "Pending PostgreSQL writes", value: "0" },
+    ].map((metric) => ({ ...metric, state: "HEALTHY" })),
+  } satisfies Partial<PipelineSnapshot>;
+}
+
 function createPipeline(now: number): PipelineSnapshot {
-  const lastEvent = new Date(now).toISOString();
   const history = Array.from({ length: PIPELINE_POINTS }, (_, index) => {
     const time = now - (PIPELINE_POINTS - 1 - index) * PIPELINE_SAMPLE_MS;
     const pulse = Math.sin(index / 7) * 76 + Math.cos(index / 3.7) * 38;
@@ -235,47 +279,16 @@ function createPipeline(now: number): PipelineSnapshot {
 
   return {
     sequence: 2_000,
-    throughput: 1_228,
+    ...demoTelemetry(now, 0, 1_228, 0.3),
     latencyP95Ms: 86,
-    lastEventAgeSeconds: 0.4,
     reconnects24h: 0,
     candleCoverage1h: 100,
-    stages: [
-      ["source", "Simulator", 1_245, 12],
-      ["backend", "Spring Boot", 1_238, 28],
-      ["cache", "Redis", 1_236, 3],
-      ["database", "PostgreSQL", 1_234, 18],
-      ["socket", "WebSocket", 1_231, 7],
-      ["client", "React", 1_228, 4],
-    ].map(([id, name, eventsPerSecond, accumulatedLatencyMs], index) => ({
-      id: id as PipelineSnapshot["stages"][number]["id"],
-      name: String(name),
-      state: "HEALTHY" as const,
-      eventsPerSecond: Number(eventsPerSecond),
-      lastEvent: new Date(now + index * 3).toISOString(),
-      accumulatedLatencyMs: Number(accumulatedLatencyMs),
-    })),
     history,
-    streams: [
-      { name: "Trades", freshnessSeconds: 0.4, receivedEvents: 1_104_228 },
-      { name: "Ticker 24h", freshnessSeconds: 0.3, receivedEvents: 86_312 },
-      { name: "1m candles", freshnessSeconds: 0.6, receivedEvents: 16_457 },
-    ].map((stream, index) => ({
-      ...stream,
-      state: "HEALTHY" as const,
-      lastEvent: new Date(now - index * 6).toISOString(),
-    })),
     quality: [
       { name: "Duplicates", value: "0 (0.00%)", window: "5 min" },
       { name: "Trade gaps", value: "0", window: "5 min" },
       { name: "Missing candles", value: "0", window: "1 h" },
       { name: "Reconciliation errors", value: "0 (0.00%)", window: "5 min" },
-    ].map((metric) => ({ ...metric, state: "HEALTHY" as const })),
-    persistence: [
-      { name: "Last confirmed 1m candle", value: "11:18 (UTC)" },
-      { name: "PostgreSQL write latency (p95)", value: "18 ms" },
-      { name: "Redis cache hit rate", value: "99.72%" },
-      { name: "Pending PostgreSQL writes", value: "0" },
     ].map((metric) => ({ ...metric, state: "HEALTHY" as const })),
   };
 }
@@ -468,6 +481,8 @@ export function startDemoStream(
     }
 
     pipelineVersion += 1;
+    const throughput = 1_220 + Math.round(Math.sin(tick / 4) * 28 + random() * 16);
+    const lastEventAgeSeconds = rounded(0.2 + random() * 0.4, 1);
     // Sample history at the same cadence as the seeded hour. The live
     // counters below still refresh every second.
     if (now.getTime() - Date.parse(pipelineHistory.at(-1)!.time) >= PIPELINE_SAMPLE_MS) {
@@ -475,7 +490,7 @@ export function startDemoStream(
         pipelineHistory,
         {
           time: now.toISOString(),
-          throughput: 1_220 + Math.sin(tick / 4) * 28,
+          throughput,
           latencyP95Ms: ticker.latencyMs,
         },
         PIPELINE_POINTS,
@@ -484,14 +499,8 @@ export function startDemoStream(
     const pipeline = {
       ...initial.pipeline,
       sequence: pipelineVersion,
-      throughput: 1_220 + Math.round(Math.sin(tick / 4) * 28 + random() * 16),
+      ...demoTelemetry(now.getTime(), tick, throughput, lastEventAgeSeconds),
       latencyP95Ms: ticker.latencyMs,
-      lastEventAgeSeconds: 0.2 + random() * 0.4,
-      stages: initial.pipeline.stages.map((stage, index) => ({
-        ...stage,
-        eventsPerSecond: Math.max(1_100, 1_245 - index * 3 - tick % 5),
-        lastEvent: new Date(now.getTime() + index * 2).toISOString(),
-      })),
       history: pipelineHistory,
     };
     onEvent({

@@ -43,6 +43,20 @@ describe("MarketPulse", () => {
     expect(screen.getByRole("heading", { name: "Throughput and latency · last 1 h" })).toBeInTheDocument();
   });
 
+  it("reports the unused local WebSocket without invented activity in either view", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    function checkSocket() {
+      const card = screen.getByRole("heading", { name: "WebSocket" }).closest("article");
+      expect(card).toHaveTextContent("Not connected");
+      expect(card?.querySelectorAll("dd")).toHaveLength(2);
+      card?.querySelectorAll("dd").forEach((metric) => expect(metric).toHaveTextContent("—"));
+    }
+    checkSocket();
+    await user.click(screen.getAllByRole("button", { name: "Pipeline" })[0]);
+    checkSocket();
+  });
+
   it("changes the symbol and theme through accessible controls", async () => {
     const user = userEvent.setup();
     render(<App />);
