@@ -7,6 +7,7 @@ import com.mauricio.marketpulse.marketdata.domain.CandleEvent;
 import com.mauricio.marketpulse.marketdata.domain.MarketSnapshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -23,7 +24,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class RedisHotStateStore implements HotStateStore {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RedisHotStateStore.class);
-    private static final String DEFAULT_PROVIDER = "BINANCE";
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -31,14 +31,17 @@ public class RedisHotStateStore implements HotStateStore {
     private final Duration candleTtl;
     private final ConcurrentMap<String, MarketSnapshot> snapshotFallback = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, CandleEvent> candleFallback = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, String> providerBySymbol = new ConcurrentHashMap<>();
+    private final String provider;
     private final AtomicBoolean redisAvailable = new AtomicBoolean(false);
 
     public RedisHotStateStore(
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
-            MarketPulseProperties properties
+            MarketPulseProperties properties,
+            Environment environment
     ) {
+        // Select the namespace before any event arrives, including cold REST reads.
+        this.provider = environment.matchesProfiles("demo") ? "DEMO" : "BINANCE";
         this.redisTemplate = Objects.requireNonNull(redisTemplate, "redisTemplate");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
         Objects.requireNonNull(properties, "properties");
@@ -50,8 +53,9 @@ public class RedisHotStateStore implements HotStateStore {
     public void putSnapshot(MarketSnapshot snapshot) {
         Objects.requireNonNull(snapshot, "snapshot");
         String symbol = normalizeSymbol(snapshot.symbol());
-        String provider = normalizeProvider(snapshot.provider());
-        providerBySymbol.put(symbol, provider);
+        if (!provider.equalsIgnoreCase(snapshot.provider())) {
+            throw new IllegalArgumentException("Snapshot provider does not match the active feed");
+        }
         MarketSnapshot latest = snapshotFallback.compute(
                 symbol,
                 (ignored, current) -> newerSnapshot(current, snapshot)
@@ -69,20 +73,11 @@ public class RedisHotStateStore implements HotStateStore {
         }
         if (local != null) {
             snapshotFallback.remove(normalizedSymbol, local);
-            local = null;
         }
-        String provider = providerBySymbol.getOrDefault(normalizedSymbol, DEFAULT_PROVIDER);
-        MarketSnapshot remote = readJson(
-                snapshotKey(provider, normalizedSymbol),
-                MarketSnapshot.class
-        ).orElse(null);
-
-        MarketSnapshot latest = newerSnapshot(local, remote);
-        if (latest != null) {
-            snapshotFallback.put(normalizedSymbol, latest);
-            providerBySymbol.put(normalizedSymbol, normalizeProvider(latest.provider()));
-        }
-        return Optional.ofNullable(latest);
+        readJson(snapshotKey(provider, normalizedSymbol), MarketSnapshot.class)
+                .filter(snapshot -> provider.equals(snapshot.provider()) && normalizedSymbol.equals(snapshot.symbol()))
+                .ifPresent(snapshot -> snapshotFallback.merge(normalizedSymbol, snapshot, RedisHotStateStore::newerSnapshot));
+        return Optional.ofNullable(snapshotFallback.get(normalizedSymbol));
     }
 
     @Override
@@ -90,8 +85,9 @@ public class RedisHotStateStore implements HotStateStore {
         Objects.requireNonNull(candle, "candle");
         String symbol = normalizeSymbol(candle.symbol());
         String interval = normalizeInterval(candle.interval());
-        String provider = normalizeProvider(candle.provider());
-        providerBySymbol.put(symbol, provider);
+        if (!provider.equalsIgnoreCase(candle.provider())) {
+            throw new IllegalArgumentException("Candle provider does not match the active feed");
+        }
         String fallbackKey = candleFallbackKey(symbol, interval);
         CandleEvent latest = candleFallback.compute(
                 fallbackKey,
@@ -112,20 +108,12 @@ public class RedisHotStateStore implements HotStateStore {
         }
         if (local != null) {
             candleFallback.remove(fallbackKey, local);
-            local = null;
         }
-        String provider = providerBySymbol.getOrDefault(normalizedSymbol, DEFAULT_PROVIDER);
-        CandleEvent remote = readJson(
-                candleKey(provider, normalizedSymbol, normalizedInterval),
-                CandleEvent.class
-        ).orElse(null);
-
-        CandleEvent latest = newerCandle(local, remote);
-        if (latest != null) {
-            candleFallback.put(fallbackKey, latest);
-            providerBySymbol.put(normalizedSymbol, normalizeProvider(latest.provider()));
-        }
-        return Optional.ofNullable(latest);
+        readJson(candleKey(provider, normalizedSymbol, normalizedInterval), CandleEvent.class)
+                .filter(candle -> provider.equals(candle.provider()) && normalizedSymbol.equals(candle.symbol())
+                        && normalizedInterval.equals(candle.interval()))
+                .ifPresent(candle -> candleFallback.merge(fallbackKey, candle, RedisHotStateStore::newerCandle));
+        return Optional.ofNullable(candleFallback.get(fallbackKey));
     }
 
     @Override
@@ -214,11 +202,6 @@ public class RedisHotStateStore implements HotStateStore {
 
     private static String candleFallbackKey(String symbol, String interval) {
         return symbol + ':' + interval;
-    }
-
-    private static String normalizeProvider(String provider) {
-        Objects.requireNonNull(provider, "provider");
-        return provider.toUpperCase(Locale.ROOT);
     }
 
     private static String normalizeSymbol(String symbol) {
