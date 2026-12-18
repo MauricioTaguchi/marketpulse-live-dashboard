@@ -1,5 +1,6 @@
 package com.mauricio.marketpulse.config;
 
+import com.mauricio.marketpulse.marketdata.application.ForecastEngine;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
@@ -172,13 +173,13 @@ public class MarketPulseProperties {
     public static class Forecast {
         private boolean enabled = true;
 
-        @Min(180)
+        @Min(ForecastEngine.MINIMUM_HISTORY)
         @Max(1000)
         private int historyLimit = 500;
 
-        @Min(180)
+        @Min(ForecastEngine.MINIMUM_HISTORY)
         @Max(1000)
-        private int minimumHistory = 180;
+        private int minimumHistory = ForecastEngine.MINIMUM_HISTORY;
 
         @NotNull
         private Duration refreshInterval = Duration.ofSeconds(15);

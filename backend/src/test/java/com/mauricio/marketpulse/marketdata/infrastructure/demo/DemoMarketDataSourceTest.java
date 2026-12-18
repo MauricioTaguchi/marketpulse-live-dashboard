@@ -2,6 +2,8 @@ package com.mauricio.marketpulse.marketdata.infrastructure.demo;
 
 import com.mauricio.marketpulse.config.MarketPulseProperties;
 import com.mauricio.marketpulse.marketdata.application.EventOrderGuard;
+import com.mauricio.marketpulse.marketdata.application.ForecastEngine;
+import com.mauricio.marketpulse.marketdata.domain.ForecastStatus;
 import com.mauricio.marketpulse.marketdata.application.MarketEventHandler;
 import com.mauricio.marketpulse.marketdata.domain.CandleEvent;
 import com.mauricio.marketpulse.marketdata.domain.MarketEvent;
@@ -75,6 +77,21 @@ class DemoMarketDataSourceTest {
                 assertEquals(previous.closePrice(), candle.openPrice());
                 assertTrue(candle.lastTradeId() > previous.lastTradeId());
             }
+        }
+    }
+
+    @Test
+    void demoHistorySupportsBothHorizonsAtTheMinimumAndDefaultLengths() {
+        var config = new MarketPulseProperties().getForecast();
+        assertEquals(300, config.getMinimumHistory());
+        for (int count : List.of(config.getMinimumHistory(), config.getHistoryLimit())) {
+            var candles = DemoMarketDataSource.generateHistory(
+                    "BTCUSDT", BigDecimal.valueOf(68_000), CURRENT_MINUTE, count);
+            var result = new ForecastEngine().forecast("DEMO", "BTCUSDT", candles,
+                    CURRENT_MINUTE, config.getMinimumHistory(), config.getMaxDataAge());
+            assertEquals(ForecastStatus.READY, result.status());
+            assertEquals(2, result.forecasts().size());
+            assertTrue(result.forecasts().stream().allMatch(point -> point.backtest().samples() >= 20));
         }
     }
 

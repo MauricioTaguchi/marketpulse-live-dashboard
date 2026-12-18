@@ -79,7 +79,7 @@ class ForecastServiceTest {
                 Clock.fixed(NOW, ZoneOffset.UTC),
                 enabled,
                 500,
-                180,
+                ForecastEngine.MINIMUM_HISTORY,
                 Duration.ofMinutes(3)
         );
     }

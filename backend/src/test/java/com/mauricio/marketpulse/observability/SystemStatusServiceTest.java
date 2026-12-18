@@ -45,6 +45,22 @@ class SystemStatusServiceTest {
     }
 
     @Test
+    void slowEventsStillCountAfterThirtyThousandArrivalsUntilTheirSecondsExpire() {
+        MutableClock clock = new MutableClock(BASE_TIME);
+        SystemStatusService service = new SystemStatusService(clock, List.of("BTCUSDT"));
+        for (int i = 0; i < 30_000; i++) {
+            Instant received = clock.instant();
+            service.eventReceived(trade(i, received.minusMillis(i < 6_000 ? 2_000 : 10), received));
+            clock.advance(Duration.ofMillis(10));
+        }
+        assertEquals(2_000.0d, service.snapshot().latencyP95Ms());
+        clock.advance(Duration.ofMinutes(1));
+        assertEquals(10.0d, service.snapshot().latencyP95Ms());
+        clock.advance(Duration.ofMinutes(4));
+        assertEquals(0.0d, service.snapshot().latencyP95Ms());
+    }
+
+    @Test
     void computesOneHourCandleCoverageFromUniqueClosedMinutes() {
         MutableClock clock = new MutableClock(BASE_TIME.plus(Duration.ofMinutes(14).plusSeconds(30)));
         SystemStatusService service = new SystemStatusService(clock, List.of("BTCUSDT"));

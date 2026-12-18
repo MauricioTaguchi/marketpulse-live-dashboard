@@ -55,8 +55,10 @@ reconciles the latest window. The browser never calls Binance directly.
 5. A closed candle is persisted with an idempotent UPSERT. Its checkpoint is
    updated in the same transaction.
 6. The final candle version is published only after the transaction commits.
-   When replaying buffered messages, the browser keeps a closed REST candle
-   closed. Within the same minute and state it compares trade IDs and source
+   The REST history keeps the PostgreSQL close if Redis has an update
+   for the same minute. A cached candle can extend the series only for the
+   active provider, symbol and interval. When replaying buffered messages,
+   the browser keeps a closed REST candle closed. Within the same minute and state it compares trade IDs and source
    timestamps before falling back to the topic sequence.
 7. A forecast REST request calculates on demand. Independently, the scheduled
    publisher recalculates at `FORECAST_REFRESH_INTERVAL` and emits the result
@@ -94,6 +96,11 @@ To reduce the race window between REST and WebSocket:
    failed to load can rejoin the watchlist on its next ticker update.
 
 The client caps both the candle history and the recent trade list.
+Only a price, trade or candle update accepted for the selected pair refreshes
+the client timer. Duplicate frames, telemetry and watchlist changes leave a
+stale feed marked stale. In the browser simulator the counters update every
+second. Its chart samples every ten seconds and keeps 361 points for an hour
+of history, including both endpoints.
 
 ## Core contracts
 

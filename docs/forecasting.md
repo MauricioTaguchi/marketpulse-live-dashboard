@@ -96,8 +96,20 @@ Eligible origins are split chronologically into three non-overlapping stages:
 3. **Final holdout:** evaluate the already selected and calibrated forecast on
    later, untouched origins.
 
-Selection is independent for 15 and 60 minutes, so one snapshot can legitimately
-name different models.
+Each split skips a full forecast horizon between stages. At the minimum
+history of 300 closes, the one-hour backtest uses the following zero-based
+indices. The final outcome in each stage arrives one minute before the first
+forecast in the next stage.
+
+| Stage | Forecast origins | Observed targets |
+| --- | --- | --- |
+| Selection | 60–79 | 120–139 |
+| Calibration | 140–159 | 200–219 |
+| Holdout | 220–239 | 280–299 |
+
+For the 15-minute forecast the gaps are 15 minutes each. Model selection
+runs separately for each horizon. Forecasts within a stage overlap in time,
+so the sample count does not imply independent observations.
 
 ## Empirical uncertainty
 
@@ -164,24 +176,26 @@ Docker Compose forwards these environment variables to Spring Boot:
 | --- | --- | --- |
 | `FORECAST_ENABLED` | `true` | Enables calculation; when false, REST/STOMP may report `DISABLED`. |
 | `FORECAST_HISTORY_LIMIT` | `500` | Maximum number of recent closed candles loaded. |
-| `FORECAST_MINIMUM_HISTORY` | `180` | Minimum valid history required before forecasting. |
+| `FORECAST_MINIMUM_HISTORY` | `300` | Minimum valid history required before forecasting. |
 | `FORECAST_REFRESH_INTERVAL` | `15s` | STOMP recalculation and publication cadence. |
 | `FORECAST_MAX_DATA_AGE` | `3m` | Maximum age of the newest closed candle before `STALE_DATA`. |
 
-Both history values must be between 180 and 1,000, and the history limit must
-be greater than or equal to the minimum. Duration values must be positive and
-use Spring duration notation such as `15s` or `3m`. `FORECAST_MAX_DATA_AGE`
-controls input-data freshness; it does not change the 15- or 60-minute forecast
-horizons. The lower bound of 180 preserves at least 60 training returns and 20
-origins in each selection, calibration, and holdout segment for the binding
-60-minute horizon.
+Both history values must be between 300 and 1,000. The limit must be at
+least the configured minimum. Update older settings below 300 before starting
+the service. The one-hour model needs 60 initial returns, three blocks of 20
+origins, two gaps of 60 and a final 60 minutes to observe the last target.
+Shorter histories return `INSUFFICIENT_DATA` without backtest metrics.
+Duration settings accept positive values such as `15s` and `3m`.
+`FORECAST_MAX_DATA_AGE` controls input freshness independently of the forecast
+horizon.
 
-For persistent local settings, create `.env` from the example only when it does
-not already exist, edit the values, and recreate the stack:
+Follow the [local setup](../README.md#with-the-java-service) to configure the
+two required database variables. Keep any existing project name and credentials.
+After updating the forecast settings, validate the file before restarting.
 
 ```bash
-test -f .env || cp .env.example .env
-docker compose up --build -d
+docker compose config --quiet
+SPRING_PROFILES_ACTIVE=demo docker compose up --build -d
 ```
 
 To disable forecasting for one Git Bash invocation:

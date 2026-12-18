@@ -36,7 +36,6 @@ public final class ForecastEngine {
 
     public static final int SHORT_HORIZON_MINUTES = 15;
     public static final int LONG_HORIZON_MINUTES = 60;
-    public static final int MINIMUM_HISTORY = 180;
     public static final List<Integer> HORIZONS_MINUTES =
             List.of(SHORT_HORIZON_MINUTES, LONG_HORIZON_MINUTES);
     public static final int MINIMUM_TRAINING_RETURNS = 60;
@@ -53,6 +52,9 @@ public final class ForecastEngine {
     private static final double LONG_MAX_RAW_LOG_RETURN = 0.06d;
     private static final double PREDICTION_INTERVAL_QUANTILE = 0.10d;
     private static final int MINIMUM_VALIDATION_SEGMENT_SAMPLES = 20;
+    // Three blocks, two gaps between blocks and one final horizon for the last outcome.
+    public static final int MINIMUM_HISTORY = MINIMUM_TRAINING_RETURNS
+            + 3 * MINIMUM_VALIDATION_SEGMENT_SAMPLES + 3 * LONG_HORIZON_MINUTES;
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal PREDICTION_INTERVAL_PERCENT = BigDecimal.valueOf(80);
     private static final MathContext MATH_CONTEXT = MathContext.DECIMAL128;
@@ -170,7 +172,7 @@ public final class ForecastEngine {
     ) {
         double stableThreshold = stableThreshold(horizonMinutes);
         List<ValidationSample> validation = walkForward(prices, logReturns, horizonMinutes);
-        ValidationSplit split = chronologicalSplit(validation);
+        ValidationSplit split = chronologicalSplit(validation, horizonMinutes);
         if (split == null) {
             return null;
         }
@@ -300,17 +302,19 @@ public final class ForecastEngine {
         return samples;
     }
 
-    private static ValidationSplit chronologicalSplit(List<ValidationSample> samples) {
-        int third = samples.size() / 3;
-        int holdoutSize = samples.size() - (2 * third);
-        if (third < MINIMUM_VALIDATION_SEGMENT_SAMPLES
-                || holdoutSize < MINIMUM_VALIDATION_SEGMENT_SAMPLES) {
+    private static ValidationSplit chronologicalSplit(List<ValidationSample> samples, int horizon) {
+        // Each sample starts at least a minute after the preceding origin. Skip a full
+        // horizon so every target is observed strictly before the next block starts.
+        int blockSize = (samples.size() - 2 * horizon) / 3;
+        if (blockSize < MINIMUM_VALIDATION_SEGMENT_SAMPLES) {
             return null;
         }
+        int calibrationStart = blockSize + horizon;
+        int holdoutStart = calibrationStart + blockSize + horizon;
         return new ValidationSplit(
-                samples.subList(0, third),
-                samples.subList(third, 2 * third),
-                samples.subList(2 * third, samples.size())
+                samples.subList(0, blockSize),
+                samples.subList(calibrationStart, calibrationStart + blockSize),
+                samples.subList(holdoutStart, samples.size())
         );
     }
 
@@ -357,8 +361,11 @@ public final class ForecastEngine {
             if (displayedLabel == classify(sample.actualLogReturn(), stableThreshold)) {
                 directionCorrect++;
             }
-            if (sample.actualLogReturn() >= rawPrediction + q10
-                    && sample.actualLogReturn() <= rawPrediction + q90) {
+            // A constant geometric trend can land a few floating-point steps
+            // outside a zero-width interval after division and logarithms.
+            double tolerance = 8 * Math.ulp(1.0d);
+            if (sample.actualLogReturn() >= rawPrediction + q10 - tolerance
+                    && sample.actualLogReturn() <= rawPrediction + q90 + tolerance) {
                 covered++;
             }
         }

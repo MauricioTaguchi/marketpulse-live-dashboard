@@ -47,8 +47,11 @@ r_i=\ln\left(\frac{C_i}{C_{i-1}}\right)
 RV_{1h}=100\sqrt{\sum_{i=1}^{60}r_i^2}
 \]
 
-The metric is calculated only when all 60 returns are covered. It is
-backward-looking, not annualized, and not treated as a forecast.
+The 61 closes must end at the last completed UTC minute. After a feed delay,
+`volatilityAsOf` identifies the latest available close and
+`volatilityCoverageComplete` stays false until every return in the current
+window is available. The panel then shows the realized value without
+annualizing it.
 
 ### Five-minute aggressor-flow imbalance
 
@@ -71,6 +74,13 @@ The result ranges from -100% to +100% and is unavailable when `B+S=0`. It
 must always be accompanied by the `B+S` notional and trade count. This metric
 describes the aggressor side of executed trades, not the order book or
 causality.
+
+The service retains at most 50,000 individual trades per pair. If it must
+evict a trade before the five-minute window ends, `tradeWindowTruncated`
+becomes true. The API returns null for `tradeCount5m`, `aggressionNotional5m`,
+`aggressionImbalance5mPercent` and `vwap5m`. The dashboard shows a warning
+until the last discarded trade falls outside the window. This flag reports
+local capacity loss only. It cannot detect upstream gaps.
 
 ## Experimental forecast diagnostics
 
@@ -153,10 +163,12 @@ active stream cannot mask a stalled one.
 LatencyP95_{5m}=Q_{0.95}(receivedAt_i-sourceEventTime_i)
 \]
 
-This metric uses valid events received over the rolling five-minute window. It
-covers source, network, and backend arrival time; it excludes STOMP delivery and
-rendering. Because clocks can differ, the infrastructure should keep the server
-clock synchronized and interpret the result with care.
+The server combines latency histograms for the current second and the
+preceding 299 seconds. Every arrival contributes to the nearest-rank p95.
+The histogram stores exact milliseconds through 4,095 ms. Larger values use
+128 bins per doubling and report the lower edge, with less than 0.8% rounding
+error. Clock skew can affect the result. The measurement ends on arrival at
+the backend, before STOMP delivery and browser rendering.
 
 ### One-hour candle coverage
 

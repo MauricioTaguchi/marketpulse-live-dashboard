@@ -11,6 +11,7 @@ import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -42,19 +43,34 @@ public final class KpiEngine {
             Collection<TradeEvent> trades,
             Instant computedAt
     ) {
+        return compute(snapshot, candles, trades, computedAt, false);
+    }
+
+    KpiSnapshot compute(
+            MarketSnapshot snapshot,
+            Collection<CandleEvent> candles,
+            Collection<TradeEvent> trades,
+            Instant computedAt,
+            boolean tradeWindowTruncated
+    ) {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(candles, "candles");
         Objects.requireNonNull(trades, "trades");
         Objects.requireNonNull(computedAt, "computedAt");
 
+        Instant minute = computedAt.truncatedTo(ChronoUnit.MINUTES);
         List<CandleEvent> marketCandles = candles.stream()
                 .filter(candle -> sameMarket(snapshot, candle.provider(), candle.symbol()))
+                .filter(candle -> candle.closed() && "1m".equals(candle.interval()))
+                .filter(candle -> !candle.closeTime().isAfter(computedAt) && candle.openTime().isBefore(minute))
                 .toList();
+        Instant lastClose = marketCandles.stream().map(CandleEvent::closeTime).max(Instant::compareTo).orElse(null);
         List<TradeEvent> marketTrades = trades.stream()
                 .filter(trade -> sameMarket(snapshot, trade.provider(), trade.symbol()))
                 .toList();
 
-        Optional<BigDecimal> volatility = realizedVolatility1hPercent(marketCandles);
+        Optional<BigDecimal> volatility = lastClose != null && !lastClose.isBefore(minute.minusMillis(1))
+                ? realizedVolatility1hPercent(marketCandles) : Optional.empty();
         TradeMetrics tradeMetrics = tradeMetrics5m(marketTrades, computedAt);
         SpreadMetrics spreadMetrics = spread(snapshot);
 
@@ -68,11 +84,13 @@ public final class KpiEngine {
                 spreadMetrics.basisPoints(),
                 volatility.orElse(null),
                 volatility.isPresent(),
-                tradeMetrics.aggressionImbalancePercent(),
-                tradeMetrics.aggressionNotional(),
-                tradeMetrics.tradeCount(),
-                tradeMetrics.vwap(),
-                computedAt
+                tradeWindowTruncated ? null : tradeMetrics.aggressionImbalancePercent(),
+                tradeWindowTruncated ? null : tradeMetrics.aggressionNotional(),
+                tradeWindowTruncated ? null : tradeMetrics.tradeCount(),
+                tradeWindowTruncated ? null : tradeMetrics.vwap(),
+                computedAt,
+                lastClose,
+                tradeWindowTruncated
         );
     }
 

@@ -15,8 +15,10 @@ public record KpiSnapshot(
         boolean volatilityCoverageComplete,
         BigDecimal aggressionImbalance5mPercent,
         BigDecimal aggressionNotional5m,
-        long tradeCount5m,
+        Long tradeCount5m,
         BigDecimal vwap5m,
-        Instant computedAt
+        Instant computedAt,
+        Instant volatilityAsOf,
+        boolean tradeWindowTruncated
 ) {
 }

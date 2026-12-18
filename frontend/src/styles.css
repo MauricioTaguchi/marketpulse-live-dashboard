@@ -764,6 +764,15 @@ a:focus-visible,
 .interval-control button:disabled:hover { color: var(--color-muted); }
 
 .analytical-kpis-panel { margin-top: 12px; }
+.kpi-note { margin: 12px 16px 0; color: var(--color-muted); font-size: 13px; }
+.kpi-time {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-muted);
+  font: 400 11px/1.4 system-ui, sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .analytical-kpis-panel .panel__body { padding: 0; }
 .analytical-kpis {
   display: grid;

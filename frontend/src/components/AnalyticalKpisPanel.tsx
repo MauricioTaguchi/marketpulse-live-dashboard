@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { formatDecimal, formatInteger, formatPrice } from "../lib/format";
+import { formatDecimal, formatInteger, formatPrice, formatTime } from "../lib/format";
 import type { AnalyticalKpis, MarketSymbol } from "../types/market";
 import { Panel } from "./Panel";
 
@@ -18,15 +18,28 @@ export const AnalyticalKpisPanel = memo(function AnalyticalKpisPanel({
 
   return (
     <Panel title="Analytical KPIs" className="analytical-kpis-panel">
+      {kpis.tradeWindowTruncated && (
+        <p role="status" className="kpi-note">Incomplete 5-minute window. Trade metrics will resume when all trades fit in memory.</p>
+      )}
       <dl className="analytical-kpis">
         <div>
-          <dt title="Standard deviation of 60 one-minute candle log returns">Realized volatility · 1h</dt>
-          <dd>{optionalPercent(kpis.realizedVolatility1hPercent, kpis.volatilityCoverageComplete)}</dd>
+          <dt title="100 × square root of the sum of 60 squared one-minute log returns">Realized volatility · 1h</dt>
+          <dd>
+            {optionalPercent(kpis.realizedVolatility1hPercent, kpis.volatilityCoverageComplete)}
+            {kpis.volatilityAsOf && (
+              <time className="kpi-time" dateTime={kpis.volatilityAsOf} title={kpis.volatilityAsOf}>
+                Last close {formatTime(kpis.volatilityAsOf)} UTC
+              </time>
+            )}
+          </dd>
         </div>
         <div>
           <dt title="100 × (aggressive buy notional − aggressive sell notional) / total">Aggressor imbalance · 5m</dt>
           <dd className={imbalance === null ? "" : imbalance >= 0 ? "positive" : "negative"}>
-            {optionalPercent(imbalance)}
+            {kpis.tradeWindowTruncated ? "—" : optionalPercent(imbalance)}
+            {kpis.aggressionNotional5m !== null && (
+              <span className="kpi-time">{formatDecimal(kpis.aggressionNotional5m, 2)} USDT</span>
+            )}
           </dd>
         </div>
         <div>
@@ -35,7 +48,7 @@ export const AnalyticalKpisPanel = memo(function AnalyticalKpisPanel({
         </div>
         <div>
           <dt title="Number of valid trades in the rolling window">Trades · 5m</dt>
-          <dd>{formatInteger(kpis.tradeCount5m)}</dd>
+          <dd>{kpis.tradeCount5m === null ? "—" : formatInteger(kpis.tradeCount5m)}</dd>
         </div>
         <div>
           <dt title="Relative difference between the best ask and bid, in basis points">Spread</dt>

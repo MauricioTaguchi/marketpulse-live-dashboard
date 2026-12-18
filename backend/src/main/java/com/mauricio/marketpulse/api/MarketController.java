@@ -88,12 +88,20 @@ public class MarketController {
             throw new IllegalArgumentException("Only interval=1m is currently supported");
         }
         int effectiveLimit = Math.max(1, Math.min(limit, 1000));
+        String provider = dataSource.name();
         List<CandleEvent> result = new ArrayList<>(
-                candleRepository.findLatest(dataSource.name(), normalized, interval, effectiveLimit));
-        hotStateStore.getCurrentCandle(normalized, interval).ifPresent(current -> {
-            result.removeIf(existing -> existing.openTime().equals(current.openTime()));
-            result.add(current);
-        });
+                candleRepository.findLatest(provider, normalized, interval, effectiveLimit));
+        hotStateStore.getCurrentCandle(normalized, interval)
+                .filter(candle -> provider.equals(candle.provider()) && normalized.equals(candle.symbol())
+                        && interval.equals(candle.interval()))
+                .ifPresent(current -> {
+                    // REST reconciliation can close the minute while Redis still holds an open update.
+                    boolean confirmed = result.stream()
+                            .anyMatch(existing -> existing.openTime().equals(current.openTime()));
+                    if (!confirmed) {
+                        result.add(current);
+                    }
+                });
         result.sort(Comparator.comparing(CandleEvent::openTime));
         if (result.size() > effectiveLimit) {
             return result.subList(result.size() - effectiveLimit, result.size())

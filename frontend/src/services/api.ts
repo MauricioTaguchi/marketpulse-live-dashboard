@@ -45,6 +45,8 @@ interface RawKpiSnapshot {
   spreadBps?: number | null;
   realizedVolatility1hPercent?: number | null;
   volatilityCoverageComplete?: boolean;
+  volatilityAsOf?: string | null;
+  tradeWindowTruncated?: boolean;
   aggressionImbalance5mPercent?: number | null;
   aggressionNotional5m?: number | null;
   tradeCount5m?: number | null;
@@ -398,6 +400,7 @@ export function kpisFromApi(
   now = Date.now(),
   sequence = 0,
 ): AnalyticalKpis {
+  const truncated = raw?.tradeWindowTruncated === true;
   return {
     sequence: Math.max(0, sequence),
     return24hPercent: numberValue(raw?.return24hPercent, fallbackReturn24h),
@@ -405,10 +408,12 @@ export function kpisFromApi(
     spreadBps: nullableNumber(raw?.spreadBps),
     realizedVolatility1hPercent: nullableNumber(raw?.realizedVolatility1hPercent),
     volatilityCoverageComplete: Boolean(raw?.volatilityCoverageComplete),
-    aggressionImbalance5mPercent: nullableNumber(raw?.aggressionImbalance5mPercent),
-    aggressionNotional5m: numberValue(raw?.aggressionNotional5m),
-    tradeCount5m: numberValue(raw?.tradeCount5m),
-    vwap5m: nullableNumber(raw?.vwap5m),
+    volatilityAsOf: instantValue(raw?.volatilityAsOf),
+    tradeWindowTruncated: truncated,
+    aggressionImbalance5mPercent: truncated ? null : nullableNumber(raw?.aggressionImbalance5mPercent),
+    aggressionNotional5m: truncated ? null : nullableNumber(raw?.aggressionNotional5m),
+    tradeCount5m: truncated ? null : nullableNumber(raw?.tradeCount5m),
+    vwap5m: truncated ? null : nullableNumber(raw?.vwap5m),
     computedAt: stringValue(raw?.computedAt, new Date(now).toISOString()),
   };
 }

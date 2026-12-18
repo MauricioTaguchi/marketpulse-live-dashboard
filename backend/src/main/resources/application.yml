@@ -3,8 +3,8 @@ spring:
     name: marketpulse-backend
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/marketpulse}
-    username: ${DATABASE_USERNAME:marketpulse}
-    password: ${DATABASE_PASSWORD:marketpulse}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
     hikari:
       maximum-pool-size: ${DATABASE_POOL_SIZE:10}
       minimum-idle: 2
@@ -65,7 +65,7 @@ marketpulse:
   forecast:
     enabled: ${FORECAST_ENABLED:true}
     history-limit: ${FORECAST_HISTORY_LIMIT:500}
-    minimum-history: ${FORECAST_MINIMUM_HISTORY:180}
+    minimum-history: ${FORECAST_MINIMUM_HISTORY:300}
     refresh-interval: ${FORECAST_REFRESH_INTERVAL:15s}
     max-data-age: ${FORECAST_MAX_DATA_AGE:3m}
 
