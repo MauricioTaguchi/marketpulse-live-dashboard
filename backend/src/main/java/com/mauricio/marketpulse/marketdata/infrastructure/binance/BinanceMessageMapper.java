@@ -93,7 +93,7 @@ public class BinanceMessageMapper {
                 requiredDecimal(kline, "q"),
                 decimalOrZero(kline, "Q"),
                 requiredLong(kline, "n"),
-                kline.path("L").asLong(-1),
+                requiredLong(kline, "L"),
                 kline.path("x").asBoolean(false),
                 eventTime(data),
                 receivedAt
@@ -110,7 +110,7 @@ public class BinanceMessageMapper {
 
     private long requiredLong(JsonNode node, String field) {
         JsonNode value = node.get(field);
-        if (value == null || !value.canConvertToLong()) {
+        if (value == null || !value.isIntegralNumber() || !value.canConvertToLong()) {
             throw new IllegalArgumentException("Missing or invalid field: " + field);
         }
         return value.asLong();

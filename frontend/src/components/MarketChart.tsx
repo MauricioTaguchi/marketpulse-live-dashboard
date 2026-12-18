@@ -1,6 +1,10 @@
 import { memo, useMemo } from "react";
 import type { ApexOptions } from "apexcharts";
-import ReactApexChart from "react-apexcharts";
+import ReactApexChart from "react-apexcharts/core";
+import "apexcharts/candlestick";
+import "apexcharts/bar";
+import "apexcharts/features/annotations";
+import "apexcharts/features/keyboard";
 import { formatDecimal, formatPrice, symbolLabel, INTERVAL_LABEL } from "../lib/format";
 import type { Candle, ChartInterval, MarketSymbol, Theme } from "../types/market";
 import { ExpandIcon } from "./icons";
@@ -51,8 +55,9 @@ export const MarketChart = memo(function MarketChart({ candles, symbol, interval
     })),
   }], [candles, palette.down, palette.up]);
 
-  const commonChart: ApexOptions["chart"] = {
-    group: "marketpulse-market",
+  // ApexCharts propagates option updates across a group, including chart IDs
+  // and types. Let React update the price and volume series independently.
+  const commonChart = useMemo<ApexOptions["chart"]>(() => ({
     background: "transparent",
     foreColor: palette.text,
     toolbar: { show: false },
@@ -62,7 +67,7 @@ export const MarketChart = memo(function MarketChart({ candles, symbol, interval
       easing: "linear",
       dynamicAnimation: { speed: 160 },
     },
-  };
+  }), [palette.text]);
   const priceOptions = useMemo<ApexOptions>(() => ({
     chart: { ...commonChart, id: "market-price", type: "candlestick" },
     theme: { mode: theme },

@@ -24,7 +24,7 @@ describe("tickerFromApi", () => {
     expect(ticker.latencyMs).toBe(25);
   });
 
-  it("uses the last price as a neutral fallback when the order book is missing", () => {
+  it("keeps a missing order book distinct from a real zero spread", () => {
     const ticker = tickerFromApi({
       symbol: "ETHUSDT",
       version: 1,
@@ -38,8 +38,14 @@ describe("tickerFromApi", () => {
       updatedAt: "2026-08-31T12:00:00.000Z",
     }, "ETHUSDT");
 
-    expect(ticker.bidPrice).toBe(2_500);
-    expect(ticker.askPrice).toBe(2_500);
+    expect(ticker.lastPrice).toBe(2_500);
+    expect(ticker.bidPrice).toBeNull();
+    expect(ticker.askPrice).toBeNull();
+  });
+
+  it("distinguishes a complete outage from an unavailable coverage measurement", () => {
+    expect(pipelineFromApi({ candleCoverage1h: 0 }).candleCoverage1h).toBe(0);
+    expect(pipelineFromApi({}).candleCoverage1h).toBeNull();
   });
 
   it("keeps the REST pipeline at version zero so the first live status can replace it", () => {

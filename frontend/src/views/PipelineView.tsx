@@ -15,11 +15,11 @@ const PipelineMetricsChart = lazy(() =>
 
 export const PipelineView = memo(function PipelineView({ state, interval, theme, onIntervalChange }: { state: LiveDashboardState; interval: ChartInterval; theme: Theme; onIntervalChange: (interval: ChartInterval) => void }) {
   const metrics = useMemo<MetricItem[]>(() => [
-    { label: "Throughput", value: state.pipeline.throughput > 0 ? `${formatInteger(state.pipeline.throughput)} events/s` : "—" },
+    { label: "Throughput (events/s)", value: state.pipeline.throughput > 0 ? formatInteger(state.pipeline.throughput) : "—" },
     { label: "Ingestion latency p95", value: state.pipeline.latencyP95Ms > 0 ? `${formatInteger(state.pipeline.latencyP95Ms)} ms` : "—" },
     { label: "Last event age", value: `${formatDecimal(state.pipeline.lastEventAgeSeconds, 1)} s` },
     { label: "Reconnects · 24h", value: formatInteger(state.pipeline.reconnects24h) },
-    { label: "1h candle coverage", value: state.pipeline.candleCoverage1h > 0 ? `${formatDecimal(state.pipeline.candleCoverage1h, 0)}%` : "—" },
+    { label: "1h candle coverage", value: state.pipeline.candleCoverage1h === null ? "—" : `${formatDecimal(state.pipeline.candleCoverage1h, 2)}%` },
   ], [state.pipeline]);
 
   return (

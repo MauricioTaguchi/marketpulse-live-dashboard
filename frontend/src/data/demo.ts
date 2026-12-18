@@ -79,6 +79,11 @@ function createCandles(symbol: MarketSymbol, interval: ChartInterval, now: numbe
   });
 }
 
+function demoSpread(price: number) {
+  const spreadAbsolute = Math.max(0.02, price * 0.000008);
+  return { spreadAbsolute, spreadBps: 10_000 * spreadAbsolute / price };
+}
+
 function createTrades(symbol: MarketSymbol, price: number, now: number): Trade[] {
   const random = mulberry32(hashSeed(`${symbol}-trades`));
   return Array.from({ length: 18 }, (_, index) => {
@@ -307,8 +312,7 @@ export function createDemoSnapshot(
     kpis: {
       sequence: 2_000,
       return24hPercent: meta.change,
-      spreadAbsolute: Math.max(0.02, price * 0.000008),
-      spreadBps: 0.08,
+      ...demoSpread(price),
       realizedVolatility1hPercent: 0.72,
       volatilityCoverageComplete: true,
       aggressionImbalance5mPercent: 11.42,
@@ -436,6 +440,7 @@ export function startDemoStream(
       emittedAt: now.toISOString(),
       payload: {
         ...initial.kpis,
+        ...demoSpread(price),
         sequence: kpiVersion,
         return24hPercent: ticker.priceChangePercent24h,
         aggressionImbalance5mPercent: Math.max(-100, Math.min(100, 11 + Math.sin(tick / 5) * 9)),

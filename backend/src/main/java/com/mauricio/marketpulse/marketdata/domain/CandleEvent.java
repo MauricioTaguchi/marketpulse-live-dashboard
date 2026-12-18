@@ -47,6 +47,7 @@ public record CandleEvent(
 
     @Override
     public long sourceSequence() {
-        return lastTradeId >= 0 ? lastTradeId : sourceEventTime.toEpochMilli();
+        // Historical candles carry -1. A timestamp is never a trade ID.
+        return lastTradeId;
     }
 }

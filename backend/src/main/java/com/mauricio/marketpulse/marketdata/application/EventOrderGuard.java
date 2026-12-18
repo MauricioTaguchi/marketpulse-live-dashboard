@@ -1,5 +1,6 @@
 package com.mauricio.marketpulse.marketdata.application;
 
+import com.mauricio.marketpulse.marketdata.domain.CandleEvent;
 import com.mauricio.marketpulse.marketdata.domain.MarketEvent;
 import org.springframework.stereotype.Component;
 
@@ -12,9 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Atomically keeps the latest upstream cursor for each provider/symbol/stream.
  *
- * <p>The source sequence is the primary ordering key. Event time is used as a
- * tie-breaker because streams such as a kline can publish a newer state (most
- * importantly the final/closed state) without observing another trade.</p>
+ * <p>Candle updates are ordered within their opening minute. A new minute
+ * may start without any trades, and a final update may reuse a trade ID.
+ * Other streams use source sequence and event time.</p>
  */
 @Component
 public final class EventOrderGuard {
@@ -30,7 +31,7 @@ public final class EventOrderGuard {
         Objects.requireNonNull(event.sourceEventTime(), "event.sourceEventTime");
 
         StreamKey key = new StreamKey(event.provider(), event.symbol(), event.streamType());
-        Cursor candidate = new Cursor(event.sourceSequence(), event.sourceEventTime());
+        Cursor candidate = Cursor.from(event);
         AtomicBoolean accepted = new AtomicBoolean();
 
         cursors.compute(key, (ignored, current) -> {
@@ -93,12 +94,24 @@ public final class EventOrderGuard {
         }
     }
 
-    private record Cursor(long sourceSequence, Instant sourceEventTime) {
-        private Cursor {
-            Objects.requireNonNull(sourceEventTime, "sourceEventTime");
+    private record Cursor(long sourceSequence, Instant sourceEventTime, Instant candleOpen, boolean closed) {
+        private static Cursor from(MarketEvent event) {
+            if (event instanceof CandleEvent candle) {
+                return new Cursor(candle.sourceSequence(), candle.sourceEventTime(), candle.openTime(), candle.closed());
+            }
+            return new Cursor(event.sourceSequence(), event.sourceEventTime(), null, false);
         }
 
         private boolean isAfter(Cursor other) {
+            if (candleOpen != null && other.candleOpen != null) {
+                int minute = candleOpen.compareTo(other.candleOpen);
+                if (minute != 0) {
+                    return minute > 0;
+                }
+                if (closed != other.closed) {
+                    return closed;
+                }
+            }
             int sequenceComparison = Long.compare(sourceSequence, other.sourceSequence);
             return sequenceComparison > 0
                     || (sequenceComparison == 0 && sourceEventTime.isAfter(other.sourceEventTime));

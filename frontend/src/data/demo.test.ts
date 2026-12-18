@@ -38,6 +38,13 @@ describe("demo stream", () => {
       .toBe(snapshot.ticker.lastPrice);
   });
 
+  it("converts the simulated order book spread to basis points for lower-priced pairs", () => {
+    const { ticker, kpis } = createDemoSnapshot("SOLUSDT", "1m", Date.UTC(2026, 7, 31, 12));
+    const spread = ticker.askPrice! - ticker.bidPrice!;
+    expect(kpis.spreadAbsolute).toBeCloseTo(spread, 8);
+    expect(kpis.spreadBps).toBeCloseTo(10_000 * spread / ticker.lastPrice, 8);
+  });
+
   it("creates deterministic bounded forecasts for both supported horizons", () => {
     const snapshot = createDemoSnapshot("BTCUSDT", "1m", Date.UTC(2026, 7, 31, 12));
     expect(snapshot.forecast?.status).toBe("READY");

@@ -91,13 +91,15 @@ export interface Ticker {
   quoteVolume24h: number;
   highPrice24h: number;
   lowPrice24h: number;
-  bidPrice: number;
-  askPrice: number;
+  bidPrice: number | null;
+  askPrice: number | null;
   latencyMs: number;
 }
 
 export interface Candle {
   sequence: number;
+  lastTradeId?: number;
+  sourceEventTime?: string;
   symbol: MarketSymbol;
   interval: ChartInterval;
   openTime: string;
@@ -169,7 +171,7 @@ export interface PipelineSnapshot {
   latencyP95Ms: number;
   lastEventAgeSeconds: number;
   reconnects24h: number;
-  candleCoverage1h: number;
+  candleCoverage1h: number | null;
   stages: PipelineStage[];
   history: PipelinePoint[];
   streams: StreamHealth[];
@@ -180,8 +182,8 @@ export interface PipelineSnapshot {
 export interface AnalyticalKpis {
   sequence: number;
   return24hPercent: number;
-  spreadAbsolute: number;
-  spreadBps: number;
+  spreadAbsolute: number | null;
+  spreadBps: number | null;
   realizedVolatility1hPercent: number | null;
   volatilityCoverageComplete: boolean;
   aggressionImbalance5mPercent: number | null;

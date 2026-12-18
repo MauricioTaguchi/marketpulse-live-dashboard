@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -19,7 +20,7 @@ class SystemStatusServiceTest {
     @Test
     void exposesBoundedRateFreshnessCountAndLatencyPercentilePerStream() {
         MutableClock clock = new MutableClock(BASE_TIME);
-        SystemStatusService service = new SystemStatusService(clock);
+        SystemStatusService service = new SystemStatusService(clock, List.of("BTCUSDT"));
         service.connected("BINANCE", false);
 
         for (int index = 1; index <= 20; index++) {
@@ -46,7 +47,7 @@ class SystemStatusServiceTest {
     @Test
     void computesOneHourCandleCoverageFromUniqueClosedMinutes() {
         MutableClock clock = new MutableClock(BASE_TIME.plus(Duration.ofMinutes(14).plusSeconds(30)));
-        SystemStatusService service = new SystemStatusService(clock);
+        SystemStatusService service = new SystemStatusService(clock, List.of("BTCUSDT"));
         service.connected("BINANCE", false);
 
         service.eventReceived(candle(10));
@@ -58,9 +59,30 @@ class SystemStatusServiceTest {
     }
 
     @Test
+    void countsAllConfiguredPairsEvenBeforeTheirFirstCandleAndAfterTheirHistoryExpires() {
+        MutableClock clock = new MutableClock(BASE_TIME.plus(Duration.ofMinutes(60)));
+        SystemStatusService service = new SystemStatusService(clock, List.of("BTCUSDT", "ETHUSDT"));
+        for (int minute = 0; minute < 60; minute++) {
+            service.candleObserved(candle(minute));
+        }
+        assertEquals(50.0d, service.snapshot().candleCoverage1h());
+
+        service.candleObserved(candle("ETHUSDT", 0));
+        assertEquals(50.83d, service.snapshot().candleCoverage1h());
+        clock.advance(Duration.ofMinutes(1));
+        service.candleObserved(candle(60));
+        assertEquals(50.0d, service.snapshot().candleCoverage1h());
+
+        service.candleObserved(candle("ETHUSDT", 60));
+        assertEquals(50.83d, service.snapshot().candleCoverage1h());
+        clock.advance(Duration.ofHours(1));
+        assertEquals(0.0d, service.snapshot().candleCoverage1h());
+    }
+
+    @Test
     void countsOneReconnectPerStateTransitionAndExpiresItAfterTwentyFourHours() {
         MutableClock clock = new MutableClock(BASE_TIME);
-        SystemStatusService service = new SystemStatusService(clock);
+        SystemStatusService service = new SystemStatusService(clock, List.of("BTCUSDT"));
 
         service.bootstrapping("BINANCE");
         service.reconnecting("BINANCE");
@@ -93,10 +115,14 @@ class SystemStatusServiceTest {
     }
 
     private static CandleEvent candle(int minute) {
+        return candle("BTCUSDT", minute);
+    }
+
+    private static CandleEvent candle(String symbol, int minute) {
         Instant openTime = BASE_TIME.plus(Duration.ofMinutes(minute));
         return new CandleEvent(
                 "BINANCE",
-                "BTCUSDT",
+                symbol,
                 "1m",
                 openTime,
                 openTime.plusSeconds(60).minusMillis(1),

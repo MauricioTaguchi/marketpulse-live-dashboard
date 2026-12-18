@@ -1,7 +1,9 @@
 package com.mauricio.marketpulse.observability;
 
+import com.mauricio.marketpulse.config.MarketPulseProperties;
 import com.mauricio.marketpulse.marketdata.domain.CandleEvent;
 import com.mauricio.marketpulse.marketdata.domain.MarketEvent;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -39,20 +41,24 @@ public class SystemStatusService {
     private final AtomicBoolean redisAvailable = new AtomicBoolean(false);
     private final AtomicReference<Instant> lastEventAt = new AtomicReference<>();
     private final Map<String, StreamWindow> streams = new ConcurrentHashMap<>();
-    private final Map<String, CandleCoverageWindow> candleCoverage = new ConcurrentHashMap<>();
+    private final Map<String, CandleCoverageWindow> candleCoverage;
     private final BoundedLatencyWindow latencies = new BoundedLatencyWindow();
     private final BoundedTimestampWindow reconnects = new BoundedTimestampWindow(
             RECONNECT_WINDOW,
             MAX_RECONNECT_EVENTS
     );
 
-    public SystemStatusService() {
-        this(Clock.systemUTC());
+    @Autowired
+    public SystemStatusService(MarketPulseProperties properties) {
+        this(Clock.systemUTC(), properties.getSymbols());
     }
 
-    SystemStatusService(Clock clock) {
+    SystemStatusService(Clock clock, List<String> symbols) {
         this.clock = clock;
         this.startedAt = clock.instant();
+        Map<String, CandleCoverageWindow> windows = new HashMap<>();
+        symbols.forEach(symbol -> windows.put(symbol, new CandleCoverageWindow()));
+        this.candleCoverage = Map.copyOf(windows);
     }
 
     public void bootstrapping(String providerName) {
@@ -118,8 +124,10 @@ public class SystemStatusService {
     /** Adds a historical or live closed candle to coverage without inflating event throughput. */
     public void candleObserved(CandleEvent candle) {
         if (candle.closed() && "1m".equals(candle.interval())) {
-            candleCoverage.computeIfAbsent(candle.symbol(), ignored -> new CandleCoverageWindow())
-                    .record(candle.openTime());
+            CandleCoverageWindow window = candleCoverage.get(candle.symbol());
+            if (window != null) {
+                window.record(candle.openTime());
+            }
         }
     }
 
@@ -156,16 +164,14 @@ public class SystemStatusService {
     }
 
     private double candleCoveragePercent(Instant checkedAt) {
-        long observed = 0;
-        long expected = 0;
-        for (CandleCoverageWindow window : candleCoverage.values()) {
-            CandleCoverageSnapshot coverage = window.snapshot(checkedAt);
-            observed += coverage.observed();
-            expected += coverage.expected();
-        }
+        // Count each configured pair even when its entire window is empty.
+        long expected = (long) candleCoverage.size() * CANDLE_WINDOW_MINUTES;
         if (expected == 0) {
             return 0;
         }
+        long observed = candleCoverage.values().stream()
+                .mapToLong(window -> window.observedMinutesAt(checkedAt))
+                .sum();
         return round(100.0d * observed / expected, 2);
     }
 
@@ -314,24 +320,17 @@ public class SystemStatusService {
             }
         }
 
-        private synchronized CandleCoverageSnapshot snapshot(Instant checkedAt) {
+        private synchronized long observedMinutesAt(Instant checkedAt) {
             long currentMinute = checkedAt.truncatedTo(ChronoUnit.MINUTES).getEpochSecond() / 60;
             long latestExpectedMinute = currentMinute - 1;
             long earliestWindowMinute = latestExpectedMinute - CANDLE_WINDOW_MINUTES + 1L;
             observedMinutes.removeIf(value -> value < earliestWindowMinute);
-            if (observedMinutes.isEmpty()) {
-                return new CandleCoverageSnapshot(0, 0);
-            }
-            long observed = observedMinutes.stream()
+            return observedMinutes.stream()
                     .filter(value -> value >= earliestWindowMinute && value <= latestExpectedMinute)
                     .count();
-            return new CandleCoverageSnapshot(observed, CANDLE_WINDOW_MINUTES);
         }
     }
 
     private record LatencySample(Instant observedAt, long latencyMs) {
-    }
-
-    private record CandleCoverageSnapshot(long observed, long expected) {
     }
 }
